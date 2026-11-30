@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MTC Journal</title>
+<meta name="description" content="Your MTC journal.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Journal">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@700;800;900&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <span class="mark"><svg width="26" height="26" viewBox="0 0 30 30" aria-hidden="true"><rect x="1.2" y="1.2" width="27.6" height="27.6" fill="none" stroke="#FFFFFF" stroke-width="2.4"/><path d="M15 1v17M1 18h28" stroke="#FFFFFF" stroke-width="2.4"/><circle cx="22" cy="24" r="2.6" fill="#D7EF4F"/></svg><span class="mw">MTC</span><span class="msub">Journal</span></span>
+  <span class="who" id="who"></span>
+</div></header>
+
+<main id="app" class="wrap"><p class="mute pad">Loading…</p></main>
+
+<nav class="bottom" id="nav" hidden aria-label="Pages">
+  <a href="#today" data-tab="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6z"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Today</span></a>
+  <a href="#past" data-tab="past"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V10M12 16V6M17 16v-4"/></svg><span>Past entries</span></a>
+</nav>
+
+<div id="toast" hidden role="status"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
