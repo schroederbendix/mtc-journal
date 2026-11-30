@@ -100,6 +100,11 @@ h1,h2,h3{font-family:var(--display);font-weight:800;letter-spacing:-.02em;margin
 .btn.wide{width:100%;margin-top:22px}
 .btn.sm{min-height:38px;padding:8px 14px;font-size:14px}
 .btn:disabled{opacity:.5;cursor:default}
+.btn.pri.locked{background:transparent;border-color:var(--rule);color:var(--mute)}
+/* the question that still needs an answer blinks once */
+.q.flag{animation:flag 1.6s ease-out}
+@keyframes flag{0%,40%{background:rgba(215,239,79,.14);box-shadow:0 0 0 8px rgba(215,239,79,.14)}100%{background:transparent;box-shadow:0 0 0 8px transparent}}
+.q{border-radius:10px}
 .linkbtn{background:none;border:0;padding:4px 0;color:var(--mute);font-size:14px;text-decoration:underline}
 
 /* reminder card */

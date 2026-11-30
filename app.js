@@ -1,4 +1,4 @@
-/* MTC Journal v6
+/* MTC Journal v7
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Entries are saved to Supabase (Bendix can read them) and cached on the phone. */
@@ -59,7 +59,21 @@ const valueOf = q => q.type === 'average' ? avgOf(q) : draft[q.id];
 const HL = () => { const h = (player && player.config || {}).headline; return Array.isArray(h) ? h : h ? [h] : []; };
 const allEntries = () => queue.map(e => Object.assign({pending: true}, e)).concat(entries)
   .sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.created_at || '').localeCompare(String(a.created_at || '')));
-function saveDraft(){ ls.set('draft-' + CODE, draft); }
+function saveDraft(){ ls.set('draft-' + CODE, draft); updateSave(); }
+// questions still to answer (blank text counts as unanswered; the calculated average never does)
+const missingQs = () => VQ().filter(q => q.required && q.type !== 'average' &&
+  (draft[q.id] == null || (typeof draft[q.id] === 'string' && !draft[q.id].trim())));
+const leftText = n => n + (n === 1 ? ' question left' : ' questions left');
+function saveBtn(label){
+  const n = missingQs().length;
+  return `<button class="btn pri wide${n ? ' locked' : ''}" data-save data-label="${esc(label)}">${n ? leftText(n) : esc(label)}</button>`;
+}
+// Save stays gray ("3 questions left") until every question is answered
+function updateSave(){
+  const b = document.querySelector('[data-save]'); if(!b || b.disabled) return;
+  const n = missingQs().length;
+  b.classList.toggle('locked', n > 0); b.textContent = n ? leftText(n) : b.dataset.label;
+}
 // leave edit mode and bring back the new entry he was writing before (if any)
 function endEdit(){ draft = ls.get('draft-new-' + CODE, {}) || {}; ls.del('draft-new-' + CODE); saveDraft(); }
 
@@ -177,7 +191,7 @@ function viewEdit(){
     <div class="card">
       <div class="date"><span class="mute">Date</span><input type="date" id="j-date" value="${esc(date)}" max="${t}"></div>
       ${VQ().map(inputFor).join('')}
-      <button class="btn pri wide" data-save>Save changes</button>
+      ${saveBtn('Save changes')}
       <button class="btn wide" data-cancel-edit style="margin-top:10px">Cancel</button>
     </div>`;
 }
@@ -195,7 +209,7 @@ function viewToday(){
     <div class="card">
       <div class="date"><span class="mute">Date</span><input type="date" id="j-date" value="${esc(date)}" max="${t}"></div>
       ${VQ().map(inputFor).join('')}
-      <button class="btn pri wide" data-save>Save entry</button>
+      ${saveBtn('Save entry')}
     </div>
     ${!online ? '<p class="mute" style="font-size:14px">You’re offline. Your entry is saved on this phone and sent when you’re back online.</p>' : ''}`;
 }
@@ -276,8 +290,13 @@ document.addEventListener('click', async e => {
     return;
   }
   if(t.closest('[data-save]')){
-    const missing = VQ().find(q => q.required && (draft[q.id] == null || draft[q.id] === ''));
-    if(missing){ toast('Please answer: ' + (missing.short || missing.label)); return; }
+    const missing = missingQs()[0];
+    if(missing){
+      toast('Please answer: ' + (missing.short || missing.label));
+      const at = document.querySelector(`[data-q="${missing.id}"],[data-in="${missing.id}"],[data-bal="${missing.id}"]`);
+      if(at){ const box = at.closest('.q') || at; box.scrollIntoView({behavior: 'smooth', block: 'center'}); box.classList.remove('flag'); void box.offsetWidth; box.classList.add('flag'); }
+      return;
+    }
     const answers = VQ().map(q => { const v = valueOf(q); return {id: q.id, q: q.short || q.label, v: v == null ? null : v}; }).filter(a => a.v !== null && a.v !== '');
     if(!answers.length){ toast('Answer at least one question first.'); return; }
     const btn = t.closest('[data-save]'); btn.disabled = true; btn.textContent = 'Saving…';
