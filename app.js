@@ -1,4 +1,4 @@
-/* MTC Journal v3
+/* MTC Journal v4
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Entries are saved to Supabase (Bendix can read them) and cached on the phone. */

@@ -1,6 +1,6 @@
 /* MTC Journal service worker: opens offline and shows the evening reminder.
    Bump VERSION whenever you change a file, so phones pick up the update. */
-const VERSION = 'journal-v3';
+const VERSION = 'journal-v4';
 const SHELL = ['./', './index.html', './app.css', './app.js', './config.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
@@ -16,8 +16,9 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return; // Supabase and fonts go straight to the network
-  // network first so updates show up; saved copy when offline (ignore ?p= so the page always opens)
-  e.respondWith(fetch(req).then(res => {
+  // network first so updates show up; saved copy when offline (ignore ?p= so the page always opens).
+  // cache: 'no-cache' asks GitHub every time instead of using the browser's 10-minute copy.
+  e.respondWith(fetch(req.url, {cache: 'no-cache', credentials: 'same-origin'}).then(res => {
     const copy = res.clone();
     caches.open(VERSION).then(c => c.put(req, copy)).catch(() => {});
     return res;
