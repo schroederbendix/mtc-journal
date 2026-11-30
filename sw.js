@@ -1,8 +1,8 @@
 /* MTC Journal service worker: opens offline and shows the evening reminder.
    Bump VERSION whenever you change a file, so phones pick up the update. */
-const VERSION = 'journal-v1';
+const VERSION = 'journal-v2';
 const SHELL = ['./', './index.html', './app.css', './app.js', './config.js', './manifest.webmanifest',
-  './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
+  './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -29,8 +29,8 @@ self.addEventListener('push', e => {
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = {body: e.data && e.data.text()}; }
   e.waitUntil(self.registration.showNotification(d.title || 'Journal time', {
     body: d.body || 'Two minutes. How did today go?',
-    icon: 'icons/icon-192.png',
-    badge: 'icons/icon-192.png',
+    icon: 'icon-192.png',
+    badge: 'icon-192.png',
     tag: 'journal-reminder',
     data: {url: d.url || './#today'}
   }));
