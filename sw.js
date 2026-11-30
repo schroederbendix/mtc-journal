@@ -1,6 +1,6 @@
 /* MTC Journal service worker: opens offline and shows the evening reminder.
    Bump VERSION whenever you change a file, so phones pick up the update. */
-const VERSION = 'journal-v5';
+const VERSION = 'journal-v6';
 const SHELL = ['./', './index.html', './app.css', './app.js', './config.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './apple-touch-icon.png'];
 

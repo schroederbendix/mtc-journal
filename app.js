@@ -1,4 +1,4 @@
-/* MTC Journal v5
+/* MTC Journal v6
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Entries are saved to Supabase (Bendix can read them) and cached on the phone. */
@@ -93,8 +93,13 @@ function streak(){
   return n;
 }
 const scaleText = (q, v) => { const s = (q.scale || []).slice().sort((a, b) => b[0] - a[0]).find(x => v >= x[0]); return s ? s[1] : ''; };
+// balance slider: -5 (too loose) … 0 (in the middle) … +5 (too tight)
+const balText = v => v === 0 ? 'In the middle' : v < 0 ? (v >= -2 ? 'A bit too loose' : 'Too loose, unfocused') : (v <= 2 ? 'A bit too tight' : 'Too tight, tense');
+// scale colors: red at the low end, green at 10
+const hue = (i, min) => Math.round(120 * (i - min) / (10 - min));
 const valueText = (q, v) => {
   if(v == null || v === '') return '';
+  if(q.type === 'balance') return typeof v === 'number' ? balText(v) + ' (' + (v > 0 ? '+' : '') + v + ')' : String(v);
   if(q.type === 'yesno') return v === true ? 'Yes' : v === false ? 'No' : String(v);
   if(q.type === 'scale' || q.type === 'average') return v + '/10';
   if(q.type === 'number') return v + (q.unit ? ' ' + q.unit : '');
@@ -125,10 +130,18 @@ function inputFor(q){
     return `<div class="q" role="group" aria-label="${esc(q.label)}"><span class="lbl">${esc(q.label)}${opt}</span>${help}
       <div class="seg">${opts.map(([label, val]) => `<button type="button" data-q="${esc(q.id)}" data-val='${esc(JSON.stringify(val))}' aria-pressed="${v === val}">${esc(label)}</button>`).join('')}</div></div>`;
   }
+  if(q.type === 'balance'){
+    const ends = q.ends || ['Too loose, unfocused', 'In the middle', 'Too tight, tense'], set = typeof v === 'number';
+    return `<div class="q"><span class="lbl">${esc(q.label)}${opt}</span>${help}
+      <input type="range" class="bal${set ? '' : ' unset'}" min="-5" max="5" step="1" value="${set ? v : 0}" data-bal="${esc(q.id)}" aria-label="${esc(q.label)}">
+      <div class="ends three"><span>${esc(ends[0])}</span><span>${esc(ends[1])}</span><span>${esc(ends[2])}</span></div>
+      <div class="sdesc" id="desc-${esc(q.id)}">${set ? esc(balText(v)) : 'Move the dot to where you were'}</div>
+      <button type="button" class="linkbtn" data-clear="${esc(q.id)}"${set ? '' : ' hidden'}>Clear</button></div>`;
+  }
   if(q.type === 'scale'){
-    const ends = q.ends || ['0', '10'];
+    const min = q.min == null ? 0 : q.min, ends = q.ends || [String(min), '10'];
     return `<div class="q" role="group" aria-label="${esc(q.label)}"><span class="lbl">${esc(q.label)}${opt}</span>${help}
-      <div class="scale">${Array.from({length: 11}, (_, i) => `<button type="button" data-q="${esc(q.id)}" data-val="${i}" aria-pressed="${v === i}">${i}</button>`).join('')}</div>
+      <div class="scale" style="grid-template-columns:repeat(${11 - min},1fr)">${Array.from({length: 11 - min}, (_, k) => { const i = k + min; return `<button type="button" data-q="${esc(q.id)}" data-val="${i}" aria-pressed="${v === i}" style="--h:${hue(i, min)}">${i}</button>`; }).join('')}</div>
       <div class="ends"><span>${esc(ends[0])}</span><span>${esc(ends[1])}</span></div>
       <div class="sdesc" id="desc-${esc(q.id)}">${v == null ? '' : esc(scaleText(q, v))}</div></div>`;
   }
@@ -251,7 +264,7 @@ document.addEventListener('click', async e => {
   let el = t.closest('[data-q]');
   if(el){
     const id = el.dataset.q, val = JSON.parse(el.dataset.val), q = Q().find(x => x.id === id);
-    draft[id] = draft[id] === val && !q.required ? null : val; saveDraft();
+    draft[id] = draft[id] === val ? null : val; saveDraft();   // tap a selected answer again to unselect it
     el.parentElement.querySelectorAll('[data-q]').forEach(b => b.setAttribute('aria-pressed', String(JSON.parse(b.dataset.val) === draft[id])));
     const d = document.getElementById('desc-' + id); if(d) d.textContent = draft[id] == null ? '' : scaleText(q, draft[id]);
     // this answer decides which questions show (practice vs match): redraw, keep the scroll position
@@ -301,6 +314,11 @@ document.addEventListener('click', async e => {
     saveDraft(); location.hash = '#today'; route(); window.scrollTo(0, 0);
     return;
   }
+  if((el = t.closest('[data-bal]'))){ setBalance(el); return; }   // a tap without moving still counts (e.g. right in the middle)
+  if((el = t.closest('[data-clear]'))){
+    draft[el.dataset.clear] = null; saveDraft();
+    const y = window.scrollY; route(); window.scrollTo(0, y); return;
+  }
   if(t.closest('[data-cancel-edit]')){ endEdit(); location.hash = '#past'; return; }
   if((el = t.closest('[data-del]'))){
     if(!el.dataset.sure){ el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; }
@@ -315,7 +333,14 @@ document.addEventListener('click', async e => {
     return;
   }
 });
+function setBalance(el){
+  const id = el.dataset.bal; draft[id] = Number(el.value); saveDraft();
+  el.classList.remove('unset');
+  const d = document.getElementById('desc-' + id); if(d) d.textContent = balText(draft[id]);
+  const c = el.parentElement.querySelector('[data-clear]'); if(c) c.hidden = false;
+}
 document.addEventListener('input', e => {
+  if(e.target.dataset && e.target.dataset.bal){ setBalance(e.target); return; }
   const id = e.target.dataset && e.target.dataset.in; if(!id) return;
   const q = Q().find(x => x.id === id), raw = e.target.value;
   draft[id] = q && q.type === 'number' ? (raw === '' ? null : Number(raw)) : raw; saveDraft();
