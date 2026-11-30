@@ -1,4 +1,4 @@
-/* MTC Journal v1
+/* MTC Journal v3
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Entries are saved to Supabase (Bendix can read them) and cached on the phone. */
@@ -49,6 +49,14 @@ let queue = ls.get('queue-' + CODE, []);       // entries saved offline, not yet
 let draft = ls.get('draft-' + CODE, {});       // {qid: value, _date}
 let online = true;
 const Q = () => (player && player.config && player.config.questions) || [];
+// a question with show:{q, is} only appears when question q has the answer `is` (e.g. match questions)
+const visible = q => !q.show || draft[q.show.q] === q.show.is;
+const VQ = () => Q().filter(visible);
+// type "average": the mean of the listed questions that are answered, one decimal
+const avgOf = q => { const v = (q.of || []).map(id => draft[id]).filter(x => typeof x === 'number'); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; };
+const valueOf = q => q.type === 'average' ? avgOf(q) : draft[q.id];
+// headline: one question id, or a list (e.g. present for practice, standards for match)
+const HL = () => { const h = (player && player.config || {}).headline; return Array.isArray(h) ? h : h ? [h] : []; };
 const allEntries = () => queue.map(e => Object.assign({pending: true}, e)).concat(entries)
   .sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.created_at || '').localeCompare(String(a.created_at || '')));
 function saveDraft(){ ls.set('draft-' + CODE, draft); }
@@ -86,7 +94,7 @@ const scaleText = (q, v) => { const s = (q.scale || []).slice().sort((a, b) => b
 const valueText = (q, v) => {
   if(v == null || v === '') return '';
   if(q.type === 'yesno') return v === true ? 'Yes' : v === false ? 'No' : String(v);
-  if(q.type === 'scale') return v + '/10';
+  if(q.type === 'scale' || q.type === 'average') return v + '/10';
   if(q.type === 'number') return v + (q.unit ? ' ' + q.unit : '');
   return String(v);
 };
@@ -105,6 +113,11 @@ function inputFor(q){
   const v = draft[q.id];
   const opt = q.required ? '' : ' <span class="opt">(optional)</span>';
   const help = q.help ? `<span class="help">${esc(q.help)}</span>` : '';
+  if(q.type === 'average'){
+    const a = avgOf(q);
+    return `<div class="q avg"><span><span class="lbl">${esc(q.label)}</span>${help}</span>
+      <span class="avgval" id="avg-${esc(q.id)}">${a == null ? '–' : a + '<small>/10</small>'}</span></div>`;
+  }
   if(q.type === 'choice' || q.type === 'yesno'){
     const opts = q.type === 'yesno' ? [['Yes', true], ['No', false]] : (q.options || []).map(o => [o, o]);
     return `<div class="q" role="group" aria-label="${esc(q.label)}"><span class="lbl">${esc(q.label)}${opt}</span>${help}
@@ -154,14 +167,13 @@ function viewToday(){
     ${reminderCard()}
     <div class="card">
       <div class="date"><span class="mute">Date</span><input type="date" id="j-date" value="${esc(date)}" max="${t}"></div>
-      ${Q().map(inputFor).join('')}
+      ${VQ().map(inputFor).join('')}
       <button class="btn pri wide" data-save>Save entry</button>
     </div>
     ${!online ? '<p class="mute" style="font-size:14px">You’re offline. Your entry is saved on this phone and sent when you’re back online.</p>' : ''}`;
 }
 
-function chartFor(list){
-  const hid = (player.config || {}).headline; if(!hid) return '';
+function chartFor(list, hid){
   const hq = Q().find(q => q.id === hid); if(!hq) return '';
   const pts = list.map(e => ({e, v: ((e.answers || []).find(a => a.id === hid) || {}).v})).filter(p => typeof p.v === 'number').slice(0, 20).reverse();
   if(pts.length < 2) return '';
@@ -175,12 +187,12 @@ function chartFor(list){
 }
 
 function viewPast(){
-  const list = allEntries(), hid = (player.config || {}).headline;
+  const list = allEntries(), hl = HL();
   if(!list.length) return `<div class="head"><h1>Past entries</h1><p>Your entries will show up here after you save the first one.</p></div>`;
   return `<div class="head"><h1>Past entries</h1><p>${list.length} ${list.length === 1 ? 'entry' : 'entries'} so far.</p></div>
-    ${chartFor(list)}
+    ${hl.map(h => chartFor(list, h)).join('')}
     ${list.map(e => {
-      const A = e.answers || [], head = A.find(a => a.id === hid);
+      const A = e.answers || [], head = hl.map(h => A.find(a => a.id === h)).find(Boolean);
       const rest = A.filter(a => a !== head && a.v != null && a.v !== '');
       const qOf = id => Q().find(q => q.id === id) || {type: typeof (A.find(a => a.id === id) || {}).v === 'boolean' ? 'yesno' : 'text'};
       return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b>${e.pending ? ' <span class="pending">· not sent yet</span>' : ''}</span>
@@ -228,12 +240,18 @@ document.addEventListener('click', async e => {
     draft[id] = draft[id] === val && !q.required ? null : val; saveDraft();
     el.parentElement.querySelectorAll('[data-q]').forEach(b => b.setAttribute('aria-pressed', String(JSON.parse(b.dataset.val) === draft[id])));
     const d = document.getElementById('desc-' + id); if(d) d.textContent = draft[id] == null ? '' : scaleText(q, draft[id]);
+    // this answer decides which questions show (practice vs match): redraw, keep the scroll position
+    if(Q().some(x => x.show && x.show.q === id)){ const y = window.scrollY; route(); window.scrollTo(0, y); return; }
+    Q().filter(x => x.type === 'average' && (x.of || []).includes(id)).forEach(x => {
+      const out = document.getElementById('avg-' + x.id), a = avgOf(x);
+      if(out) out.innerHTML = a == null ? '–' : a + '<small>/10</small>';
+    });
     return;
   }
   if(t.closest('[data-save]')){
-    const missing = Q().find(q => q.required && (draft[q.id] == null || draft[q.id] === ''));
+    const missing = VQ().find(q => q.required && (draft[q.id] == null || draft[q.id] === ''));
     if(missing){ toast('Please answer: ' + (missing.short || missing.label)); return; }
-    const answers = Q().map(q => ({id: q.id, q: q.short || q.label, v: draft[q.id] == null ? null : draft[q.id]})).filter(a => a.v !== null && a.v !== '');
+    const answers = VQ().map(q => { const v = valueOf(q); return {id: q.id, q: q.short || q.label, v: v == null ? null : v}; }).filter(a => a.v !== null && a.v !== '');
     if(!answers.length){ toast('Answer at least one question first.'); return; }
     const entry = {id: uuid(), date: draft._date || today(), answers, created_at: new Date().toISOString()};
     const btn = t.closest('[data-save]'); btn.disabled = true; btn.textContent = 'Saving…';

@@ -71,6 +71,11 @@ h1,h2,h3{font-family:var(--display);font-weight:800;letter-spacing:-.02em;margin
 .ends{display:flex;justify-content:space-between;color:var(--mute);font-size:12px;margin-top:6px}
 .sdesc{margin-top:8px;font-size:14px;color:var(--court-hi);min-height:1.4em}
 
+.avg{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px;padding:14px 16px;border-radius:14px;background:rgba(215,239,79,.08);border:1px solid rgba(215,239,79,.35)}
+.avg .lbl{margin:0}
+.avg .avgval{font-family:Archivo,sans-serif;font-weight:800;font-size:28px;color:var(--ball);white-space:nowrap}
+.avg .avgval small{font-size:15px;color:var(--mute);font-weight:600}
+
 .date{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .date input{background:var(--night);border:1px solid var(--rule);border-radius:10px;padding:8px 10px;color-scheme:dark}
 
