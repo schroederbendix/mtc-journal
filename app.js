@@ -1,4 +1,4 @@
-/* MTC Journal v4
+/* MTC Journal v5
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Entries are saved to Supabase (Bendix can read them) and cached on the phone. */
@@ -60,6 +60,8 @@ const HL = () => { const h = (player && player.config || {}).headline; return Ar
 const allEntries = () => queue.map(e => Object.assign({pending: true}, e)).concat(entries)
   .sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : String(b.created_at || '').localeCompare(String(a.created_at || '')));
 function saveDraft(){ ls.set('draft-' + CODE, draft); }
+// leave edit mode and bring back the new entry he was writing before (if any)
+function endEdit(){ draft = ls.get('draft-new-' + CODE, {}) || {}; ls.del('draft-new-' + CODE); saveDraft(); }
 
 async function load(){
   try{
@@ -156,7 +158,19 @@ function reminderCard(){
   return `<div class="card remind"><div><b>Never forget your journal</b><p>Get a reminder at ${esc(h)} on days you haven’t written yet.</p></div><button class="btn pri sm" data-enable-push>Turn on reminder</button></div>`;
 }
 
+function viewEdit(){
+  const t = today(), date = draft._date || t;
+  return `<div class="head"><h1>Edit entry</h1><p>Change what you want, then save.</p></div>
+    <div class="card">
+      <div class="date"><span class="mute">Date</span><input type="date" id="j-date" value="${esc(date)}" max="${t}"></div>
+      ${VQ().map(inputFor).join('')}
+      <button class="btn pri wide" data-save>Save changes</button>
+      <button class="btn wide" data-cancel-edit style="margin-top:10px">Cancel</button>
+    </div>`;
+}
+
 function viewToday(){
+  if(draft._edit) return viewEdit();
   const C = player.config || {}, t = today(), date = draft._date || t;
   const writtenToday = allEntries().some(e => e.date === t), s = streak();
   return `<div class="head"><h1>${esc(C.title || 'Today’s journal')}</h1>
@@ -198,7 +212,7 @@ function viewPast(){
       return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b>${e.pending ? ' <span class="pending">· not sent yet</span>' : ''}</span>
         ${head && typeof head.v === 'number' ? `<span class="score">${head.v}<small>/10</small></span>` : ''}</div>
         <dl>${rest.map(a => `<dt>${esc(a.q)}</dt><dd>${esc(valueText(qOf(a.id), a.v))}</dd>`).join('')}</dl>
-        ${e.pending ? '' : `<button class="linkbtn" data-del="${esc(e.id)}">Delete</button>`}</article>`;
+        ${e.pending ? '' : `<div class="acts"><button class="linkbtn" data-edit="${esc(e.id)}">Edit</button><button class="linkbtn" data-del="${esc(e.id)}">Delete</button></div>`}</article>`;
     }).join('')}`;
 }
 
@@ -253,8 +267,20 @@ document.addEventListener('click', async e => {
     if(missing){ toast('Please answer: ' + (missing.short || missing.label)); return; }
     const answers = VQ().map(q => { const v = valueOf(q); return {id: q.id, q: q.short || q.label, v: v == null ? null : v}; }).filter(a => a.v !== null && a.v !== '');
     if(!answers.length){ toast('Answer at least one question first.'); return; }
-    const entry = {id: uuid(), date: draft._date || today(), answers, created_at: new Date().toISOString()};
     const btn = t.closest('[data-save]'); btn.disabled = true; btn.textContent = 'Saving…';
+    if(draft._edit){
+      const old = entries.find(x => x.id === draft._edit) || {answers: []};
+      // keep answers to questions that no longer exist in the journal
+      const kept = (old.answers || []).filter(a => !Q().some(q => q.id === a.id));
+      const all = answers.concat(kept), date = draft._date || old.date || today();
+      try{
+        await rpc('journal_update', {p_code: CODE, p_id: draft._edit, p_date: date, p_answers: all});
+        entries = entries.map(x => x.id === draft._edit ? Object.assign({}, x, {date, answers: all}) : x); ls.set('entries-' + CODE, entries);
+        endEdit(); location.hash = '#past'; toast('Changes saved.');
+      }catch(err){ btn.disabled = false; btn.textContent = 'Save changes'; toast('Couldn’t save the changes. Check your internet and try again.'); }
+      return;
+    }
+    const entry = {id: uuid(), date: draft._date || today(), answers, created_at: new Date().toISOString()};
     try{
       await rpc('journal_save', {p_code: CODE, p_id: entry.id, p_date: entry.date, p_answers: entry.answers});
       entries.unshift(entry); ls.set('entries-' + CODE, entries);
@@ -267,6 +293,15 @@ document.addEventListener('click', async e => {
     draft = {}; saveDraft(); route(); window.scrollTo({top: 0, behavior: 'smooth'});
     return;
   }
+  if((el = t.closest('[data-edit]'))){
+    const en = entries.find(x => x.id === el.dataset.edit); if(!en) return;
+    if(!draft._edit) ls.set('draft-new-' + CODE, draft);   // park an unfinished new entry
+    draft = {_edit: en.id, _date: en.date};
+    (en.answers || []).forEach(a => { const q = Q().find(x => x.id === a.id); if(q && q.type !== 'average') draft[a.id] = a.v; });
+    saveDraft(); location.hash = '#today'; route(); window.scrollTo(0, 0);
+    return;
+  }
+  if(t.closest('[data-cancel-edit]')){ endEdit(); location.hash = '#past'; return; }
   if((el = t.closest('[data-del]'))){
     if(!el.dataset.sure){ el.dataset.sure = '1'; el.textContent = 'Tap again to delete'; return; }
     try{ await rpc('journal_delete', {p_code: CODE, p_id: el.dataset.del}); entries = entries.filter(x => x.id !== el.dataset.del); ls.set('entries-' + CODE, entries); route(); toast('Deleted.'); }

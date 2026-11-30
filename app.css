@@ -101,6 +101,8 @@ h1,h2,h3{font-family:var(--display);font-weight:800;letter-spacing:-.02em;margin
 .entry dl{margin:10px 0 0}
 .entry dt{color:var(--mute);font-size:13px;font-weight:600;margin-top:10px}
 .entry dd{margin:2px 0 0;white-space:pre-wrap;font-size:15px}
+.entry .acts{display:flex;gap:22px;margin-top:12px}
+.entry .acts .linkbtn{padding:8px 0}
 .pending{color:var(--ball);font-size:13px;font-weight:600}
 
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom,0px));z-index:20;background:var(--line);color:#000;padding:12px 18px;border-radius:12px;font-weight:600;font-size:15px;max-width:calc(100% - 32px);box-shadow:0 8px 30px rgba(0,0,0,.5)}
