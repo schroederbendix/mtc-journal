@@ -1,4 +1,4 @@
-/* MTC Journal v8
+/* MTC Journal v9
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Pages: Today (journal), Homework (from Bendix: task, video, questions), Archive (journal + homework folders).
