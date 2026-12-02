@@ -539,12 +539,13 @@ function viewStats(){
 function viewSession(){
   const g = G(), X = gs.exercises, ask = gUI.ask;
   const live = X.filter(x => x.kind !== 'stretch'), all = X.reduce((a, x) => a + x.sets.length, 0), fin = X.reduce((a, x) => a + x.sets.filter(s => s.done).length, 0);
-  const WU = (g.warmup && g.warmup.items) || [], wDone = WU.filter((_, i) => gs.warm[i]).length, C = g.cardio || {};
-  const warm = WU.length && !gs._edit ? `<details class="card warm"${wDone < WU.length ? ' open' : ''}><summary><b>Warm-up</b><span class="mute">${wDone}/${WU.length}${gs.cardio ? ' · ' + esc(gs.cardio) : ''}</span></summary>
-      <p class="mute" style="font-size:14px;margin:8px 0 4px">${esc((g.warmup && g.warmup.title) || 'Dynamic stretching, 5 min')}</p>
-      ${WU.map(([name, dose], i) => `<button type="button" class="chk${gs.warm[i] ? ' on' : ''}" data-g="warm" data-v="${i}" aria-pressed="${!!gs.warm[i]}"><i></i><span>${esc(name)}<small>${esc(dose || '')}</small></span></button>`).join('')}
-      ${(C.options || []).length ? `<p class="mute" style="font-size:14px;margin:14px 0 6px">${esc(C.title || 'Raise your heart rate')}: pick one${C.dose ? ', ' + esc(C.dose) : ''}</p>
-      <div class="seg">${C.options.map(o => `<button type="button" data-g="cardio" data-v="${esc(o)}" aria-pressed="${gs.cardio === o}">${esc(o)}</button>`).join('')}</div>` : ''}</details>` : '';
+  // warm-up: one compact card with a single check; once done it folds into one line
+  const WU = (g.warmup && g.warmup.items) || [], C = g.cardio || {}, wOn = gs.warm === true;
+  const warm = WU.length && !gs._edit ? `<div class="card warm2${wOn ? ' done' : ''}">
+      <button type="button" class="chk wcheck${wOn ? ' on' : ''}" data-g="warm" aria-pressed="${wOn}"><i></i><span><b>Warm-up${wOn ? ' done' : ''}</b><small>${wOn ? (gs.cardio ? esc(gs.cardio) + ' · ' : '') + 'tap to undo' : esc((g.warmup && g.warmup.title) || 'Dynamic stretching, 5 min')}</small></span></button>
+      ${wOn ? '' : `<ul class="wlist">${WU.map(([name, dose]) => `<li>${esc(name)}${dose ? ` <span>${esc(dose)}</span>` : ''}</li>`).join('')}</ul>
+      ${(C.options || []).length ? `<div class="wcardio"><span class="mute">${esc(C.title || 'Raise your heart rate')}${C.dose ? ', ' + esc(C.dose) : ''}:</span>
+        <span class="seg sm">${C.options.map(o => `<button type="button" data-g="cardio" data-v="${esc(o)}" aria-pressed="${gs.cardio === o}">${esc(o)}</button>`).join('')}</span></div>` : ''}`}</div>` : '';
   // consecutive exercises with the same circuit number share one card
   let html = '', i = 0;
   while(i < X.length){
@@ -622,12 +623,12 @@ function viewGymPast(){
 /* ---------- actions ---------- */
 function startWorkout(wid){
   const w = gWorkout(wid); if(!w) return;
-  gs = {wid, wname: w.name, date: today(), warm: {}, cardio: null, notes: '', exercises: (w.exercises || []).map(exFromPlan)};
+  gs = {wid, wname: w.name, date: today(), warm: false, cardio: null, notes: '', exercises: (w.exercises || []).map(exFromPlan)};
   gUI.edit = false; gUI.ask = ''; gUI.summary = null; saveGs(); location.hash = '#gym';
 }
 function sessionFromEntry(en){
   const w = W().find(y => y.name === wName(en));
-  gs = {wid: w ? w.id : null, wname: wName(en) || 'Workout', date: en.date, warm: {}, cardio: null, notes: '', _edit: en.id,
+  gs = {wid: w ? w.id : null, wname: wName(en) || 'Workout', date: en.date, warm: false, cardio: null, notes: '', _edit: en.id,
     exercises: exList(en).map(a => ({id: uid(), name: a.q, target: a.v.target || '', kind: a.v.kind || 'lift', circuit: a.v.circuit || 0, allOut: !!a.v.allOut, video: '',
       sets: (a.v.sets || []).map(s => ({w: s.w == null ? '' : String(s.w), r: s.r == null ? '' : String(s.r), done: !!s.done}))}))};
   const n = en.answers.find(a => a.id === 'notes'); if(n) gs.notes = n.v;
@@ -638,7 +639,7 @@ async function finishWorkout(btn){
   const g = G(), WU = (g.warmup && g.warmup.items) || [], X = gs.exercises;
   const answers = [{id: 'workout', q: 'Workout', v: gs.wname}];
   if(gs._edit){ if(gs._warmText) answers.push({id: 'warmup', q: 'Warm-up', v: gs._warmText}); }
-  else if(WU.length || gs.cardio) answers.push({id: 'warmup', q: 'Warm-up', v: WU.filter((_, i) => gs.warm[i]).length + ' of ' + WU.length + ' stretches' + (gs.cardio ? ' · ' + gs.cardio : '')});
+  else if(WU.length || gs.cardio) answers.push({id: 'warmup', q: 'Warm-up', v: (gs.warm === true ? 'Done' : 'Not done') + (gs.cardio ? ' · ' + gs.cardio : '')});
   X.forEach((x, i) => answers.push({id: 'ex:' + (i + 1) + '-' + slug(x.name), q: x.name, v: {kind: x.kind, target: x.target || '', circuit: x.circuit || 0, allOut: !!x.allOut,
     sets: x.sets.map(s => ({w: s.w === '' ? null : Number(s.w), r: s.r === '' ? null : Number(s.r), done: !!s.done}))}}));
   if((gs.notes || '').trim()) answers.push({id: 'notes', q: 'Notes', v: gs.notes.trim()});
@@ -689,7 +690,7 @@ function gymClick(t){
   if(!gs) return true;
   // workout in progress
   const X = gs.exercises, sx = X[+d.e];
-  if(a === 'warm'){ gs.warm[d.v] = !gs.warm[d.v]; saveGs(); redraw(); return true; }
+  if(a === 'warm'){ gs.warm = gs.warm !== true; saveGs(); redraw(); return true; }
   if(a === 'cardio'){ gs.cardio = gs.cardio === d.v ? null : d.v; saveGs(); redraw(); return true; }
   if(a === 'sedit'){ gUI.edit = !gUI.edit; gUI.ask = ''; redraw(); return true; }
   if(a === 'set' && sx){
