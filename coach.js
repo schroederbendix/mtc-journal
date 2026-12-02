@@ -53,7 +53,9 @@ const valueText = (q, v) => {
 };
 const answersList = (A, qs, skip) => {
   const qOf = id => (qs || []).find(q => q.id === id) || {type: 'text'};
-  return `<dl>${(A || []).filter(a => a !== skip && a.v != null && a.v !== '').map(a => `<dt>${esc(a.q)}</dt><dd>${esc(valueText(qOf(a.id), a.v))}</dd>`).join('')}</dl>`;
+  // a question with noText (e.g. "No frustration") shows just that line when the answer is No
+  return `<dl>${(A || []).filter(a => a !== skip && a.v != null && a.v !== '').map(a => { const q = qOf(a.id);
+    return q.noText && a.v === false ? `<dt>${esc(q.noText)}</dt>` : `<dt>${esc(a.q)}</dt><dd>${esc(valueText(q, a.v))}</dd>`; }).join('')}</dl>`;
 };
 
 /* ---------- state ---------- */

@@ -66,7 +66,10 @@ function hwForm(h){
 }
 
 // a question with show:{q, is} only appears when question q has the answer `is` (e.g. match questions)
-const visible = q => !q.show || form.d[q.show.q] === q.show.is;
+// chains work too: a follow-up of a hidden question stays hidden (frustration follow-ups only on practice days)
+// show can be a list of conditions (all must hold); the same id may appear twice (practice copy + match copy)
+const conds = q => !q.show ? [] : Array.isArray(q.show) ? q.show : [q.show];
+const visible = q => conds(q).every(c => form.d[c.q] === c.is && form.qs.filter(x => x.id === c.q).some(visible));
 const VQ = () => form.qs.filter(visible);
 // type "average": the mean of the listed questions that are answered, one decimal
 const avgOf = q => { const v = (q.of || []).map(id => form.d[id]).filter(x => typeof x === 'number'); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; };
@@ -413,7 +416,11 @@ document.addEventListener('click', async e => {
     el.parentElement.querySelectorAll('[data-q]').forEach(b => b.setAttribute('aria-pressed', String(JSON.parse(b.dataset.val) === d[id])));
     const desc = document.getElementById('desc-' + id); if(desc) desc.textContent = d[id] == null ? '' : scaleText(q, d[id]);
     // this answer decides which questions show (practice vs match): redraw, keep the scroll position
-    if(form.qs.some(x => x.show && x.show.q === id)){ const y = window.scrollY; route(); window.scrollTo(0, y); return; }
+    if(form.qs.some(x => conds(x).some(c => c.q === id))){
+      // follow-ups with "clear" (e.g. frustration) are wiped when they hide, so no stale answers come back
+      form.qs.filter(x => x.clear && conds(x).some(c => c.q === id && d[id] !== c.is)).forEach(x => { delete d[x.id]; }); saveDraft();
+      const y = window.scrollY; route(); window.scrollTo(0, y); return;
+    }
     form.qs.filter(x => x.type === 'average' && (x.of || []).includes(id)).forEach(x => {
       const out = document.getElementById('avg-' + x.id), a = avgOf(x);
       if(out) out.innerHTML = a == null ? '–' : a + '<small>/10</small>';
