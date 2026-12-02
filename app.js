@@ -1,4 +1,4 @@
-/* MTC Journal v9
+/* MTC Journal v11 (gym tracker for players with config.mode = "gym")
    One app for every player. Each player opens their own link (…/?p=CODE).
    Their questions come from Supabase, so Jake and Nate can have different journals.
    Pages: Today (journal), Homework (from Bendix: task, video, questions), Archive (journal + homework folders).
@@ -296,7 +296,7 @@ function chartFor(list, hid){
 function folders(cur){
   const nJ = allEntries().length, nH = doneHw().length;
   return `<div class="seg folders" role="tablist">
-    <a role="tab" href="#past" aria-selected="${cur === 'journal'}">Journal <small>${nJ}</small></a>
+    <a role="tab" href="#past" aria-selected="${cur === 'journal'}">${isGym() ? 'Workouts' : 'Journal'} <small>${nJ}</small></a>
     <a role="tab" href="#past/hw" aria-selected="${cur === 'hw'}">Homework <small>${nH}</small></a></div>`;
 }
 function viewPast(){
@@ -321,6 +321,184 @@ function viewPastHw(){
     <div class="acts"><a class="linkbtn" href="#hw/${esc(h.id)}">Open</a></div></article>`).join('');
 }
 
+/* ---------- gym tracker (players with config.mode = "gym", e.g. Nate) ----------
+   config.gym = {perWeek, warmup:{items:[[name, dose]]}, cardio:{options:[...], dose},
+                 workouts:[{id, name, blocks:[{rounds, ex:[{id, name, target, kind: lift|reps|stretch}]}]}]}
+   A finished workout is saved as a normal journal entry:
+   answers = [{id:'workout', v:name}, {id:'warmup', v:text}, {id:'ex:<id>', q:name, v:{kind, target, sets:[{w, r, done}]}}, {id:'notes'}] */
+const G = () => (player && player.config && player.config.gym) || null;
+const isGym = () => !!(player && player.config && player.config.mode === 'gym' && G());
+let gs = ls.get('gym-' + CODE, null);                // workout in progress {wid, date, warm:{i:true}, cardio, sets:{exId:[{w,r,done}]}, notes, _edit}
+let gymAsk = '';                                      // which button is waiting for a second tap (finish / discard)
+const saveGs = () => ls.set('gym-' + CODE, gs);
+const gWorkout = id => (G().workouts || []).find(w => w.id === id);
+const gExes = w => (w.blocks || []).flatMap(b => (b.ex || []).map(x => Object.assign({rounds: b.rounds || 3}, x)));
+const isWorkout = e => (e.answers || []).some(a => a.id === 'workout');
+const workoutEntries = () => allEntries().filter(isWorkout);
+const weekStart = k => addDays(k, -((parse(k).getDay() + 6) % 7));   // weeks run Monday to Sunday
+const doneThisWeek = () => { const ws = weekStart(today()); return workoutEntries().filter(e => e.date >= ws && e.date <= addDays(ws, 6)).length; };
+const exAns = (e, id) => ((e.answers || []).find(a => a.id === 'ex:' + id) || {}).v;
+const doneSets = v => ((v && v.sets) || []).filter(s => s.done);
+function lastFor(id, skipId){ return workoutEntries().find(e => e.id !== skipId && doneSets(exAns(e, id)).length); }
+function bestW(id, skipId){ let b = 0; workoutEntries().forEach(e => { if(e.id !== skipId) doneSets(exAns(e, id)).forEach(s => { if(+s.w > b) b = +s.w; }); }); return b; }
+const fmtSet = (s, kind) => kind === 'stretch' ? 'done' : kind === 'reps' ? (s.r ? s.r + ' reps' : 'done') : ((+s.w ? s.w + ' lbs' : 'body weight') + (s.r ? ' × ' + s.r : ''));
+const pipsHtml = (n, of) => `<span class="pips">${Array.from({length: of}, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
+function nextWorkoutId(){
+  const W = G().workouts || [], last = workoutEntries()[0];
+  const i = last ? W.findIndex(w => w.name === ((last.answers.find(a => a.id === 'workout') || {}).v)) : -1;
+  return W.length ? W[(i + 1) % W.length].id : null;
+}
+function newSession(wid){
+  const s = {wid, date: today(), warm: {}, cardio: null, sets: {}, notes: ''};
+  gExes(gWorkout(wid)).forEach(x => { s.sets[x.id] = Array.from({length: x.rounds}, () => ({w: '', r: '', done: false})); });
+  return s;
+}
+function viewGymHome(){
+  const g = G(), per = g.perWeek || 3, n = doneThisWeek(), nextId = nextWorkoutId(), W = g.workouts || [];
+  const cards = W.map(w => {
+    const last = workoutEntries().find(e => (e.answers.find(a => a.id === 'workout') || {}).v === w.name), nx = w.id === nextId && !gs;
+    return `<div class="card wk${nx ? ' next' : ''}"><div class="wkh"><b>${esc(w.name)}</b>${nx ? '<span class="tag">Next up</span>' : ''}</div>
+      <ul>${gExes(w).filter(x => x.kind !== 'stretch').map(x => `<li>${esc(x.name)} <span class="mute">· ${esc(x.target || '')}</span></li>`).join('')}</ul>
+      <div class="mute" style="font-size:13px">${last ? 'Last done ' + esc(fmt(last.date)) : 'Not done yet'}</div>
+      <button class="btn ${nx ? 'pri' : ''} wide" data-gstart="${esc(w.id)}"${gs ? ' disabled' : ''}>Start ${esc(w.name)}</button></div>`;
+  }).join('');
+  return `<div class="head"><h1>${esc(player.config.title || 'Gym')}</h1>
+      <p>${esc(player.config.intro || 'Pick a workout, log every set, finish it. ' + per + ' workouts a week.')}</p>
+      <div class="week"><b>${Math.min(n, per)}/${per}</b>${pipsHtml(n, per)}<span>${n >= per ? 'workouts done this week. Week done, nice work.' : 'workouts done this week'}</span></div>
+      <p class="mute" style="font-size:13px;margin-top:6px">Weeks run Monday to Sunday.</p>
+    </div>
+    ${hwBanner()}
+    ${gs ? `<div class="card hwnote"><span><b>${esc((gWorkout(gs.wid) || {}).name || 'Workout')} is in progress</b><span class="mute">${gs._edit ? 'Editing a saved workout' : 'Started ' + esc(fmt(gs.date))}</span></span><a class="btn pri sm" href="#gym">Continue</a></div>` : ''}
+    ${cards}
+    ${!online ? '<p class="mute" style="font-size:14px">You’re offline. Workouts are saved on this phone and sent when you’re back online.</p>' : ''}`;
+}
+function viewSession(){
+  const g = G(), w = gWorkout(gs.wid);
+  if(!w){ gs = null; saveGs(); return viewGymHome(); }
+  const X = gExes(w), all = X.reduce((a, x) => a + x.rounds, 0), fin = X.reduce((a, x) => a + (gs.sets[x.id] || []).filter(s => s.done).length, 0);
+  const WU = (g.warmup && g.warmup.items) || [], wDone = WU.filter((_, i) => gs.warm[i]).length, C = g.cardio || {};
+  const warm = WU.length ? `<details class="card warm"${wDone < WU.length ? ' open' : ''}><summary><b>Warm-up</b><span class="mute">${wDone}/${WU.length}${gs.cardio ? ' · ' + esc(gs.cardio) : ''}</span></summary>
+      <p class="mute" style="font-size:14px;margin:8px 0 4px">${esc((g.warmup && g.warmup.title) || 'Dynamic stretching, 5 min')}</p>
+      ${WU.map(([name, dose], i) => `<button type="button" class="chk${gs.warm[i] ? ' on' : ''}" data-gwarm="${i}" aria-pressed="${!!gs.warm[i]}"><i></i><span>${esc(name)}<small>${esc(dose || '')}</small></span></button>`).join('')}
+      ${(C.options || []).length ? `<p class="mute" style="font-size:14px;margin:14px 0 6px">${esc(C.title || 'Raise your heart rate')}: pick one${C.dose ? ', ' + esc(C.dose) : ''}</p>
+      <div class="seg">${C.options.map(o => `<button type="button" data-gcardio="${esc(o)}" aria-pressed="${gs.cardio === o}">${esc(o)}</button>`).join('')}</div>` : ''}</details>` : '';
+  const blocks = (w.blocks || []).map((b, bi) => `<div class="card block"><div class="bhd"><b>Circuit ${bi + 1}</b><span class="mute">Do ${b.rounds || 3} rounds</span></div>
+    ${(b.ex || []).map(x => exHtml(Object.assign({rounds: b.rounds || 3}, x))).join('')}</div>`).join('');
+  const sure = a => gymAsk === a;
+  return `<a class="back" href="#today">‹ Gym</a>
+    <div class="head"><h1>${esc(w.name)}</h1><p>${fin} of ${all} sets done${gs._edit ? ' · editing' : ''}</p></div>
+    <div class="card"><div class="date"><span class="mute">Date</span><input type="date" id="g-date" value="${esc(gs.date)}" max="${today()}"></div></div>
+    ${warm}${blocks}
+    <div class="card"><label class="q" style="margin:0"><span class="lbl">Notes</span>
+      <textarea class="line" data-gnotes rows="3" placeholder="How did it feel? Anything to tell Bendix?">${esc(gs.notes || '')}</textarea></label>
+      <button class="btn pri wide" data-gfinish>${sure('finish') ? (fin ? 'Not every set is done. Tap again to finish' : 'Log at least one set first') : gs._edit ? 'Save changes' : 'Finish workout'}</button>
+      <button class="btn wide" data-gdiscard style="margin-top:10px">${sure('discard') ? (gs._edit ? 'Tap again to stop editing' : 'Tap again to discard this workout') : gs._edit ? 'Cancel' : 'Discard workout'}</button></div>`;
+}
+function exHtml(x){
+  const sets = gs.sets[x.id] || [], last = lastFor(x.id, gs._edit), lv = last && exAns(last, x.id), best = bestW(x.id, gs._edit);
+  const head = `<div class="gxh"><b>${esc(x.name)}</b><span class="mute">${esc(x.target || '')}${last ? ' · last time ' + esc(fmt(last.date)) : ''}</span>
+    ${x.video ? `<a class="linkbtn" href="${esc(x.video)}" target="_blank" rel="noopener">Video</a>` : ''}</div>`;
+  if(x.kind === 'stretch'){
+    return `<div class="gx">${head}<div class="rounds">${sets.map((s, i) => `<button type="button" class="chk round${s.done ? ' on' : ''}" data-gset="${esc(x.id)}" data-i="${i}" aria-pressed="${s.done}"><i></i><span>Round ${i + 1}</span></button>`).join('')}</div></div>`;
+  }
+  const lift = x.kind !== 'reps';
+  const rows = sets.map((s, i) => {
+    const ls_ = lv && (lv.sets || [])[i], ldone = ls_ && ls_.done, pr = lift && s.done && best > 0 && +s.w > best;
+    return `<span class="rn">${i + 1}</span>
+      <span class="lt">${ldone ? esc(fmtSet(ls_, x.kind)) : '–'}${pr ? ' <span class="tag pr">PR</span>' : ''}</span>
+      ${lift ? `<input class="${s.done ? 'fin' : ''}" type="number" inputmode="decimal" min="0" step="any" data-gw="${esc(x.id)}" data-k="w" data-i="${i}" value="${esc(s.w)}" placeholder="${ldone && +ls_.w ? esc(ls_.w) : 'lbs'}" aria-label="Round ${i + 1} weight in lbs">` : ''}
+      <input class="${s.done ? 'fin' : ''}" type="number" inputmode="numeric" min="0" step="1" data-gw="${esc(x.id)}" data-k="r" data-i="${i}" value="${esc(s.r)}" placeholder="${ldone && ls_.r ? esc(ls_.r) : 'reps'}" aria-label="Round ${i + 1} reps">
+      <button type="button" class="ck${s.done ? ' on' : ''}" data-gset="${esc(x.id)}" data-i="${i}" aria-pressed="${s.done}" aria-label="Round ${i + 1} done"></button>`;
+  }).join('');
+  return `<div class="gx">${head}<div class="sg ${lift ? 'lift' : 'reps'}"><span class="h">Round</span><span class="h">Last time</span>${lift ? '<span class="h">lbs</span>' : ''}<span class="h">Reps</span><span></span>${rows}</div></div>`;
+}
+function workoutCard(e){
+  const A = e.answers || [], name = (A.find(a => a.id === 'workout') || {}).v, warm = (A.find(a => a.id === 'warmup') || {}).v, notes = (A.find(a => a.id === 'notes') || {}).v;
+  const lines = A.filter(a => a.id.indexOf('ex:') === 0 && a.v && a.v.kind !== 'stretch' && doneSets(a.v).length)
+    .map(a => `<dt>${esc(a.q)}</dt><dd>${doneSets(a.v).map(s => esc(fmtSet(s, a.v.kind))).join(' · ')}</dd>`).join('');
+  const st = A.filter(a => a.id.indexOf('ex:') === 0 && a.v && a.v.kind === 'stretch'), stDone = st.filter(a => doneSets(a.v).length).length;
+  return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b> <span class="tag">${esc(name || 'Workout')}</span>${e.pending ? ' <span class="pending">· not sent yet</span>' : ''}</span></div>
+    <dl>${warm ? `<dt>Warm-up</dt><dd>${esc(warm)}</dd>` : ''}${lines}${st.length ? `<dt>Stretches</dt><dd>${stDone} of ${st.length} done</dd>` : ''}${notes ? `<dt>Notes</dt><dd>${esc(notes)}</dd>` : ''}</dl>
+    ${e.pending ? '' : `<div class="acts"><button class="linkbtn" data-gedit="${esc(e.id)}">Edit</button><button class="linkbtn" data-del="${esc(e.id)}">Delete</button></div>`}</article>`;
+}
+function viewGymPast(){
+  const list = workoutEntries();
+  const head = `<div class="head"><h1>Archive</h1></div>${folders('journal')}`;
+  if(!list.length) return head + `<p class="mute">Your workouts show up here after you finish the first one.</p>`;
+  return head + list.map(workoutCard).join('');
+}
+async function finishWorkout(btn){
+  const w = gWorkout(gs.wid), X = gExes(w), g = G(), WU = (g.warmup && g.warmup.items) || [];
+  const answers = [{id: 'workout', q: 'Workout', v: w.name}];
+  if(WU.length || gs.cardio) answers.push({id: 'warmup', q: 'Warm-up', v: WU.filter((_, i) => gs.warm[i]).length + ' of ' + WU.length + ' stretches' + (gs.cardio ? ' · ' + gs.cardio : '')});
+  X.forEach(x => answers.push({id: 'ex:' + x.id, q: x.name, v: {kind: x.kind || 'lift', target: x.target || '', sets: (gs.sets[x.id] || []).map(s => ({w: s.w === '' ? null : Number(s.w), r: s.r === '' ? null : Number(s.r), done: !!s.done}))}}));
+  if((gs.notes || '').trim()) answers.push({id: 'notes', q: 'Notes', v: gs.notes.trim()});
+  btn.disabled = true; btn.textContent = 'Saving…';
+  if(gs._edit){
+    try{
+      await rpc('journal_update', {p_code: CODE, p_id: gs._edit, p_date: gs.date, p_answers: answers});
+      entries = entries.map(x => x.id === gs._edit ? Object.assign({}, x, {date: gs.date, answers}) : x); ls.set('entries-' + CODE, entries);
+      gs = null; saveGs(); location.hash = '#past'; toast('Changes saved.');
+    }catch(err){ btn.disabled = false; btn.textContent = 'Save changes'; toast('Couldn’t save the changes. Check your internet and try again.'); }
+    return;
+  }
+  const entry = {id: uuid(), date: gs.date, answers, created_at: new Date().toISOString()};
+  try{
+    await rpc('journal_save', {p_code: CODE, p_id: entry.id, p_date: entry.date, p_answers: answers});
+    entries.unshift(entry); ls.set('entries-' + CODE, entries);
+  }catch(err){
+    if(err.status && err.status < 500){ btn.disabled = false; btn.textContent = 'Finish workout'; toast('Couldn’t save: ' + err.message); return; }
+    queue.push(entry); ls.set('queue-' + CODE, queue);
+  }
+  gs = null; saveGs();
+  const n = doneThisWeek(), per = G().perWeek || 3;
+  location.hash = '#today'; route(); window.scrollTo({top: 0, behavior: 'smooth'});
+  toast(n >= per ? 'Workout saved. ' + Math.min(n, per) + '/' + per + ': week done!' : 'Workout saved. ' + n + '/' + per + ' this week.');
+}
+function gymClick(t){
+  let el;
+  if((el = t.closest('[data-gstart]'))){ gs = newSession(el.dataset.gstart); gymAsk = ''; saveGs(); location.hash = '#gym'; return true; }
+  if((el = t.closest('[data-gwarm]'))){ const i = el.dataset.gwarm; gs.warm[i] = !gs.warm[i]; saveGs(); redraw(); return true; }
+  if((el = t.closest('[data-gcardio]'))){ gs.cardio = gs.cardio === el.dataset.gcardio ? null : el.dataset.gcardio; saveGs(); redraw(); return true; }
+  if((el = t.closest('[data-gset]'))){
+    const x = gExes(gWorkout(gs.wid)).find(y => y.id === el.dataset.gset), s = gs.sets[x.id][+el.dataset.i];
+    s.done = !s.done;
+    if(s.done && x.kind !== 'stretch'){   // an empty box takes last time's number (the gray one)
+      const last = lastFor(x.id, gs._edit), ls_ = last && (exAns(last, x.id).sets || [])[+el.dataset.i];
+      if(s.w === '' && ls_ && ls_.done && ls_.w != null && x.kind !== 'reps') s.w = String(ls_.w);
+      if(s.r === '' && ls_ && ls_.done && ls_.r != null) s.r = String(ls_.r);
+    }
+    gymAsk = ''; saveGs(); redraw(); return true;
+  }
+  if(t.closest('[data-gfinish]')){
+    const X = gExes(gWorkout(gs.wid)), fin = X.reduce((a, x) => a + gs.sets[x.id].filter(s => s.done).length, 0), all = X.reduce((a, x) => a + x.rounds, 0);
+    if(!fin){ gymAsk = 'finish'; redraw(); return true; }
+    if(fin < all && gymAsk !== 'finish'){ gymAsk = 'finish'; redraw(); return true; }
+    gymAsk = ''; finishWorkout(t.closest('[data-gfinish]')); return true;
+  }
+  if(t.closest('[data-gdiscard]')){
+    if(gymAsk !== 'discard'){ gymAsk = 'discard'; redraw(); return true; }
+    const wasEdit = gs._edit; gs = null; gymAsk = ''; saveGs(); location.hash = wasEdit ? '#past' : '#today'; toast(wasEdit ? 'No changes saved.' : 'Workout discarded.'); return true;
+  }
+  if((el = t.closest('[data-gedit]'))){
+    const en = entries.find(x => x.id === el.dataset.gedit); if(!en) return true;
+    if(gs && !gs._edit){ toast('Finish or discard the workout in progress first.'); return true; }
+    const w = (G().workouts || []).find(y => y.name === (en.answers.find(a => a.id === 'workout') || {}).v);
+    if(!w){ toast('This workout isn’t in your plan anymore, so it can’t be edited.'); return true; }
+    gs = newSession(w.id); gs.date = en.date; gs._edit = en.id;
+    en.answers.forEach(a => {
+      if(a.id === 'notes') gs.notes = a.v;
+      if(a.id.indexOf('ex:') === 0 && gs.sets[a.id.slice(3)]) gs.sets[a.id.slice(3)] = gs.sets[a.id.slice(3)].map((s, i) => { const o = (a.v.sets || [])[i]; return o ? {w: o.w == null ? '' : String(o.w), r: o.r == null ? '' : String(o.r), done: !!o.done} : s; });
+    });
+    const wa = (en.answers.find(a => a.id === 'warmup') || {}).v || '';
+    ((G().cardio || {}).options || []).forEach(o => { if(wa.indexOf('· ' + o) >= 0) gs.cardio = o; });
+    const m = wa.match(/^(\d+) of/); if(m) for(let i = 0; i < +m[1]; i++) gs.warm[i] = true;
+    gymAsk = ''; saveGs(); location.hash = '#gym'; return true;
+  }
+  return false;
+}
+function redraw(){ const y = window.scrollY; route(); window.scrollTo(0, y); }
+
 /* ---------- router ---------- */
 function route(){
   if(!CODE){ app.innerHTML = viewNoCode(); return; }
@@ -338,9 +516,11 @@ function route(){
   }
   else if(hash === '#homework'){ tab = 'homework'; html = viewHomework(); }
   else if(hash === '#past/hw'){ tab = 'past'; html = viewPastHw(); }
-  else if(hash === '#past'){ tab = 'past'; html = viewPast(); }
+  else if(hash === '#past'){ tab = 'past'; html = isGym() ? viewGymPast() : viewPast(); }
+  else if(isGym()) html = hash === '#gym' && gs ? viewSession() : viewGymHome();
   else html = viewToday();
   app.innerHTML = html;
+  const tl = nav.querySelector('[data-tab="today"] span'); if(tl) tl.textContent = isGym() ? 'Gym' : 'Today';
   nav.querySelectorAll('[data-tab]').forEach(a => { if(a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   const badge = document.getElementById('hw-badge'), n = openHw().length;
   if(badge){ badge.textContent = n; badge.hidden = !n; }
@@ -409,6 +589,7 @@ async function saveHomework(btn, answers){
 /* ---------- events ---------- */
 document.addEventListener('click', async e => {
   const t = e.target;
+  if(isGym() && gymClick(t)) return;
   let el = t.closest('[data-q]');
   if(el){
     const id = el.dataset.q, val = JSON.parse(el.dataset.val), q = form.qs.find(x => x.id === id), d = form.d;
@@ -476,11 +657,14 @@ function setBalance(el){
 }
 document.addEventListener('input', e => {
   if(e.target.dataset && e.target.dataset.bal){ setBalance(e.target); return; }
+  if(gs && e.target.dataset && e.target.dataset.gw){ const d = e.target.dataset; gs.sets[d.gw][+d.i][d.k] = e.target.value; saveGs(); return; }
+  if(gs && e.target.hasAttribute && e.target.hasAttribute('data-gnotes')){ gs.notes = e.target.value; saveGs(); return; }
   const id = e.target.dataset && e.target.dataset.in; if(!id) return;
   const q = form.qs.find(x => x.id === id), raw = e.target.value;
   form.d[id] = q && q.type === 'number' ? (raw === '' ? null : Number(raw)) : raw; saveDraft();
 });
 document.addEventListener('change', e => {
+  if(e.target.id === 'g-date' && gs){ gs.date = e.target.value && e.target.value <= today() ? e.target.value : today(); saveGs(); return; }
   if(e.target.id === 'j-date'){ draft._date = e.target.value && e.target.value <= today() ? e.target.value : today(); saveDraft(); }
 });
 window.addEventListener('online', flushQueue);

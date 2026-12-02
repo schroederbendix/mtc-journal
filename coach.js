@@ -101,13 +101,34 @@ function playerHead(folder){
   const p = cur.player, open = cur.homework.filter(h => !h.answer).length;
   return `<a class="back" href="#players">‹ Players</a>
     <div class="head"><h1>${esc(p.name)}</h1>
-      <p>${cur.entries.length} journal ${cur.entries.length === 1 ? 'entry' : 'entries'} · ${cur.homework.length} homework · reminder ${p.reminder_on ? 'on' : 'not turned on yet'}</p></div>
+      <p>${cur.entries.length} ${(p.config || {}).mode === 'gym' ? (cur.entries.length === 1 ? 'workout' : 'workouts') : 'journal ' + (cur.entries.length === 1 ? 'entry' : 'entries')} ·${cur.homework.length} homework · reminder ${p.reminder_on ? 'on' : 'not turned on yet'}</p></div>
     <div class="row" style="margin-top:12px"><a class="btn pri sm" href="#new/${esc(p.id)}">+ New homework</a><button class="btn sm" data-copy-link>Copy ${esc(p.name)}’s link</button></div>
     <div class="seg folders" role="tablist">
-      <a role="tab" href="#p/${esc(p.id)}" aria-selected="${folder === 'journal'}">Journal <small>${cur.entries.length}</small></a>
+      <a role="tab" href="#p/${esc(p.id)}" aria-selected="${folder === 'journal'}">${(p.config || {}).mode === 'gym' ? 'Workouts' : 'Journal'} <small>${cur.entries.length}</small></a>
       <a role="tab" href="#p/${esc(p.id)}/hw" aria-selected="${folder === 'hw'}">Homework <small>${cur.homework.length}${open ? ' · ' + open + ' open' : ''}</small></a></div>`;
 }
+/* gym players (config.mode = "gym"): workouts instead of journal answers */
+const doneSets = v => ((v && v.sets) || []).filter(s => s.done);
+const fmtSet = (s, kind) => kind === 'reps' ? (s.r ? s.r + ' reps' : 'done') : ((+s.w ? s.w + ' lbs' : 'body weight') + (s.r ? ' × ' + s.r : ''));
+function viewGymWorkouts(){
+  const C = cur.player.config || {}, per = (C.gym && C.gym.perWeek) || 3, list = cur.entries.filter(e => (e.answers || []).some(a => a.id === 'workout'));
+  const t = today(), ws = addDays(t, -((parse(t).getDay() + 6) % 7));
+  const wk = k => { const s = addDays(k, -((parse(k).getDay() + 6) % 7)); return list.filter(e => e.date >= s && e.date <= addDays(s, 6)).length; };
+  const weeks = Array.from({length: 6}, (_, i) => addDays(ws, -7 * i)).map(s => `<span class="chip${wk(s) >= per ? ' done' : wk(s) ? ' open' : ''}">${i0(s)}: ${wk(s)}/${per}</span>`).join('');
+  function i0(s){ return s === ws ? 'This week' : 'Week of ' + parse(s).toLocaleDateString('en-US', {month: 'short', day: 'numeric'}); }
+  return playerHead('journal') + `<div class="card"><b>Workouts per week</b> <span class="mute" style="font-size:14px">· goal ${per}</span><div class="chips" style="margin-top:10px">${weeks}</div></div>` +
+    (list.length ? list.map(e => {
+      const A = e.answers || [], g = k => (A.find(a => a.id === k) || {}).v;
+      const lines = A.filter(a => a.id.indexOf('ex:') === 0 && a.v && a.v.kind !== 'stretch' && doneSets(a.v).length)
+        .map(a => `<dt>${esc(a.q)}</dt><dd>${doneSets(a.v).map(s => esc(fmtSet(s, a.v.kind))).join(' · ')}</dd>`).join('');
+      const st = A.filter(a => a.id.indexOf('ex:') === 0 && a.v && a.v.kind === 'stretch'), skipped = A.filter(a => a.id.indexOf('ex:') === 0 && a.v && a.v.kind !== 'stretch' && !doneSets(a.v).length).map(a => a.q);
+      return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b> <span class="tag">${esc(g('workout') || 'Workout')}</span></span></div>
+        <div class="mute" style="font-size:13px">Logged ${esc(fmtTs(e.created_at))}${e.updated_at ? ' · changed ' + esc(fmtTs(e.updated_at)) : ''}</div>
+        <dl>${g('warmup') ? `<dt>Warm-up</dt><dd>${esc(g('warmup'))}</dd>` : ''}${lines}${st.length ? `<dt>Stretches</dt><dd>${st.filter(a => doneSets(a.v).length).length} of ${st.length} done</dd>` : ''}${skipped.length ? `<dt>Skipped</dt><dd>${esc(skipped.join(', '))}</dd>` : ''}${g('notes') ? `<dt>Notes</dt><dd>${esc(g('notes'))}</dd>` : ''}</dl></article>`;
+    }).join('') : '<p class="mute">No workouts logged yet.</p>');
+}
 function viewPlayerJournal(){
+  if((cur.player.config || {}).mode === 'gym') return viewGymWorkouts();
   const C = cur.player.config || {}, qs = C.questions || [], list = cur.entries;
   const hl = Array.isArray(C.headline) ? C.headline : C.headline ? [C.headline] : [];
   if(!list.length) return playerHead('journal') + `<p class="mute">No journal entries yet.</p>`;
