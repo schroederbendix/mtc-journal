@@ -69,7 +69,9 @@ function hwForm(h){
 // chains work too: a follow-up of a hidden question stays hidden (frustration follow-ups only on practice days)
 // show can be a list of conditions (all must hold); the same id may appear twice (practice copy + match copy)
 const conds = q => !q.show ? [] : Array.isArray(q.show) ? q.show : [q.show];
-const visible = q => conds(q).every(c => form.d[c.q] === c.is && form.qs.filter(x => x.id === c.q).some(visible));
+// a condition is {q, is} (exact answer) or {q, max} (a number at or below max, e.g. frustration 5 or lower)
+const hit = (c, v) => c.max != null ? typeof v === 'number' && v <= c.max : v === c.is;
+const visible = q => conds(q).every(c => hit(c, form.d[c.q]) && form.qs.filter(x => x.id === c.q).some(visible));
 const VQ = () => form.qs.filter(visible);
 // type "average": the mean of the listed questions that are answered, one decimal
 const avgOf = q => { const v = (q.of || []).map(id => form.d[id]).filter(x => typeof x === 'number'); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; };
@@ -852,7 +854,7 @@ document.addEventListener('click', async e => {
     // this answer decides which questions show (practice vs match): redraw, keep the scroll position
     if(form.qs.some(x => conds(x).some(c => c.q === id))){
       // follow-ups with "clear" (e.g. frustration) are wiped when they hide, so no stale answers come back
-      form.qs.filter(x => x.clear && conds(x).some(c => c.q === id && d[id] !== c.is)).forEach(x => { delete d[x.id]; }); saveDraft();
+      form.qs.filter(x => x.clear && conds(x).some(c => c.q === id && !hit(c, d[id]))).forEach(x => { delete d[x.id]; }); saveDraft();
       const y = window.scrollY; route(); window.scrollTo(0, y); return;
     }
     form.qs.filter(x => x.type === 'average' && (x.of || []).includes(id)).forEach(x => {
