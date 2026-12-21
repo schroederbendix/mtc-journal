@@ -171,6 +171,7 @@ select.field{appearance:auto;color-scheme:dark}
 .entry .h{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
 .entry .score{font-family:var(--display);font-weight:800;font-size:26px}
 .entry .score small{font-size:14px;color:var(--mute)}
+.entry .score small.lbl{font-family:inherit;font-weight:600;font-size:13px}
 .entry dl{margin:10px 0 0}
 .entry dt{color:var(--mute);font-size:13px;font-weight:600;margin-top:10px}
 .entry dd{margin:2px 0 0;white-space:pre-wrap;font-size:15px}

@@ -134,10 +134,12 @@ function viewPlayerJournal(){
   if(!list.length) return playerHead('journal') + `<p class="mute">No journal entries yet.</p>`;
   return playerHead('journal') + hl.map(h => chartFor(list, qs, h)).join('') + list.map(e => {
     const A = e.answers || [], top = hl.map(h => A.find(a => a.id === h)).find(Boolean), type = A.find(a => a.id === 'type');
+    // the headline number (e.g. "How present was I?") shows labelled in the corner AND in its place in the list
+    const tq = top && qs.find(q => q.id === top.id), tl = tq ? (tq.short || tq.label) : top && top.q;
     return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b>${type ? ` <span class="tag">${esc(type.v)}</span>` : ''}</span>
-      ${top && typeof top.v === 'number' ? `<span class="score">${top.v}<small>/10</small></span>` : ''}</div>
+      ${top && typeof top.v === 'number' ? `<span class="score">${tl ? `<small class="lbl">${esc(tl)}</small> ` : ''}${top.v}<small>/10</small></span>` : ''}</div>
       <div class="mute" style="font-size:13px">Written ${esc(fmtTs(e.created_at))}${e.updated_at ? ' · changed ' + esc(fmtTs(e.updated_at)) : ''}</div>
-      ${answersList(A.filter(a => a !== type), qs, top)}</article>`;
+      ${answersList(A.filter(a => a !== type), qs)}</article>`;
   }).join('');
 }
 function hwStatus(h){
