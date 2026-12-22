@@ -107,6 +107,8 @@ select.field{appearance:auto;color-scheme:dark}
 .q{display:block;margin-top:14px}
 .q .lbl{display:block;font-weight:700;font-size:17px;line-height:1.35}
 .q .help{display:block;color:var(--mute);font-size:14px;font-weight:500;margin-top:3px}
+.wtask{white-space:pre-wrap;margin:12px 0 4px;padding:14px 16px;border-radius:14px;background:rgba(127,174,247,.10);border:1px solid var(--rule);font-size:15px;font-weight:500;line-height:1.5}
+.wtask b{display:block;margin-bottom:6px;color:var(--court-hi);font-size:13px}
 .opt{color:var(--mute);font-weight:500;font-size:14px}
 .field,.line{width:100%;margin-top:10px;background:var(--night);border:1px solid var(--rule);border-radius:12px;padding:12px 14px;font-size:16px}
 .line{min-height:84px;resize:vertical;line-height:1.45}

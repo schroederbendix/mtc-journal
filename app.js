@@ -39,8 +39,13 @@ async function rpc(fn, body){
   if(String(CFG.supabaseKey || '').indexOf('eyJ') === 0) headers.Authorization = 'Bearer ' + CFG.supabaseKey;
   const r = await fetch(CFG.supabaseUrl + '/rest/v1/rpc/' + fn, {method: 'POST', headers, body: JSON.stringify(body || {})});
   const txt = await r.text();
-  let data = null; try{ data = txt ? JSON.parse(txt) : null; }catch(e){ data = txt; }
-  if(!r.ok){ const err = new Error((data && data.message) || ('HTTP ' + r.status)); err.status = r.status; throw err; }
+  let data = null, html = false; try{ data = txt ? JSON.parse(txt) : null; }catch(e){ html = true; }
+  if(!r.ok || html){
+    const err = new Error((data && data.message) || ('HTTP ' + r.status)); err.status = r.status;
+    // server: our database really said no (its errors carry a code). Anything else came from the network in between
+    // (WiFi filter, VPN, outage), so the answers are kept on the phone and sent again later.
+    err.server = !!(data && data.code); throw err;
+  }
   return data;
 }
 
@@ -51,6 +56,7 @@ let queue = ls.get('queue-' + CODE, []);           // entries saved offline, not
 let draft = ls.get('draft-' + CODE, {});           // journal draft {qid: value, _date, _edit}
 let homework = ls.get('homework-' + CODE, []);     // [{id, title, body, video, questions, due, created_at, answer:{answers, created_at, updated_at}|null}]
 let hwDrafts = ls.get('hwdrafts-' + CODE, {});     // {homeworkId: {qid: value}}
+let hwQueue = ls.get('hwqueue-' + CODE, {});       // homework handed in but not sent yet: {homeworkId: {answers, draft}}
 let online = true;
 const Q = () => (player && player.config && player.config.questions) || [];
 
@@ -73,8 +79,10 @@ const conds = q => !q.show ? [] : Array.isArray(q.show) ? q.show : [q.show];
 const hit = (c, v) => c.max != null ? typeof v === 'number' && v <= c.max : v === c.is;
 const visible = q => conds(q).every(c => hit(c, form.d[c.q]) && form.qs.filter(x => x.id === c.q).some(visible));
 const VQ = () => form.qs.filter(visible);
+// a balance question with score:true counts as points: the middle is 10, every step away takes one off
+const scoreOf = (q, v) => q && q.type === 'balance' && typeof v === 'number' ? 10 - Math.abs(v) : v;
 // type "average": the mean of the listed questions that are answered, one decimal
-const avgOf = q => { const v = (q.of || []).map(id => form.d[id]).filter(x => typeof x === 'number'); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; };
+const avgOf = q => { const v = (q.of || []).map(id => scoreOf(form.qs.find(x => x.id === id), form.d[id])).filter(x => typeof x === 'number'); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null; };
 const valueOf = q => q.type === 'average' ? avgOf(q) : form.d[q.id];
 // headline: one question id, or a list (e.g. present for practice, standards for match)
 const HL = () => { const h = (player && player.config || {}).headline; return Array.isArray(h) ? h : h ? [h] : []; };
@@ -114,19 +122,32 @@ async function load(){
     ls.set('player-' + CODE, player); ls.set('entries-' + CODE, entries); ls.set('homework-' + CODE, homework);
   }catch(e){
     online = false;
-    if(e.status === 400 || e.status === 404 || /not found/i.test(e.message)){ player = null; ls.del('player-' + CODE); }
+    if(e.server && /player not found/i.test(e.message)){ player = null; ls.del('player-' + CODE); }
   }
 }
+const keptText = err => (err.status ? 'The network blocked it (' + err.message + ').' : 'No internet.') + ' Saved on this phone, it gets sent later.';
+let flushing = false;
 async function flushQueue(){
-  if(!queue.length) return;
-  const left = [];
-  for(const e of queue){
-    try{ await rpc('journal_save', {p_code: CODE, p_id: e.id, p_date: e.date, p_answers: e.answers}); }
-    catch(err){ left.push(e); }
+  if(flushing || !CODE || (!queue.length && !Object.keys(hwQueue).length)) return;
+  flushing = true;
+  const sent = []; let hw = 0;
+  for(const e of queue.slice()){
+    try{ await rpc('journal_save', {p_code: CODE, p_id: e.id, p_date: e.date, p_answers: e.answers}); sent.push(e.id); }catch(err){}
   }
-  const sent = queue.length - left.length;
-  queue = left; ls.set('queue-' + CODE, queue);
-  if(sent){ await load(); route(); toast(sent === 1 ? 'Your offline entry was sent.' : sent + ' offline entries were sent.'); }
+  for(const id of Object.keys(hwQueue)){
+    const item = hwQueue[id];
+    try{
+      await rpc('journal_homework_submit', {p_code: CODE, p_homework: id, p_answers: item.answers}); hw++;
+      if(hwQueue[id] === item) delete hwQueue[id];
+      if(JSON.stringify(hwDrafts[id] || {}) === item.draft){ delete hwDrafts[id]; ls.set('hwdrafts-' + CODE, hwDrafts); }   // changed since? keep his edits
+    }catch(err){ if(err.server && /homework not found/i.test(err.message)) delete hwQueue[id]; }   // Bendix removed it: stop trying
+  }
+  queue = queue.filter(e => !sent.includes(e.id)); ls.set('queue-' + CODE, queue); ls.set('hwqueue-' + CODE, hwQueue);
+  flushing = false;
+  if(sent.length || hw){
+    await load(); route();
+    toast(hw && !sent.length ? 'Your homework was sent.' : hw ? 'Your saved entries and homework were sent.' : sent.length === 1 ? 'Your offline entry was sent.' : sent.length + ' offline entries were sent.');
+  }
 }
 
 /* ---------- derived ---------- */
@@ -137,13 +158,14 @@ function streak(){
   return n;
 }
 const scaleText = (q, v) => { const s = (q.scale || []).slice().sort((a, b) => b[0] - a[0]).find(x => v >= x[0]); return s ? s[1] : ''; };
-// balance slider: -5 (too loose) … 0 (in the middle) … +5 (too tight)
-const balText = v => v === 0 ? 'In the middle' : v < 0 ? (v >= -2 ? 'A bit too loose' : 'Too loose, unfocused') : (v <= 2 ? 'A bit too tight' : 'Too tight, tense');
+// balance slider: -5 (too loose) … 0 (in the middle) … +5 (too tight); q.range makes it longer, q.score shows points
+const balText = (q, v) => { const bit = Math.abs(v) <= (q.range || 5) * .4;
+  return (q.score ? scoreOf(q, v) + '/10 · ' : '') + (v === 0 ? 'In the middle' : v < 0 ? (bit ? 'A bit too loose' : 'Too loose, unfocused') : (bit ? 'A bit too tight' : 'Too tight, tense')); };
 // scale colors: red at the low end, green at 10
 const hue = (i, min) => Math.round(120 * (i - min) / (10 - min));
 const valueText = (q, v) => {
   if(v == null || v === '') return '';
-  if(q.type === 'balance') return typeof v === 'number' ? balText(v) + ' (' + (v > 0 ? '+' : '') + v + ')' : String(v);
+  if(q.type === 'balance') return typeof v === 'number' ? balText(q, v) + ' (' + (v > 0 ? '+' : '') + v + ')' : String(v);
   if(q.type === 'yesno') return v === true ? 'Yes' : v === false ? 'No' : String(v);
   if(q.type === 'scale' || q.type === 'average') return v + '/10';
   if(q.type === 'number') return v + (q.unit ? ' ' + q.unit : '');
@@ -168,7 +190,8 @@ function viewUnknown(){
 function inputFor(q){
   const v = form.d[q.id];
   const opt = q.required ? '' : ' <span class="opt">(optional)</span>';
-  const help = q.help ? `<span class="help">${esc(q.help)}</span>` : '';
+  // task: this week's task in a box under the question (changes every week in the config)
+  const help = (q.help ? `<span class="help">${esc(q.help)}</span>` : '') + (q.task ? `<div class="wtask"><b>This week’s task</b>${esc(q.task)}</div>` : '');
   if(q.type === 'average'){
     const a = avgOf(q);
     return `<div class="q avg"><span><span class="lbl">${esc(q.label)}</span>${help}</span>
@@ -182,9 +205,9 @@ function inputFor(q){
   if(q.type === 'balance'){
     const ends = q.ends || ['Too loose, unfocused', 'In the middle', 'Too tight, tense'], set = typeof v === 'number';
     return `<div class="q"><span class="lbl">${esc(q.label)}${opt}</span>${help}
-      <input type="range" class="bal${set ? '' : ' unset'}" min="-5" max="5" step="1" value="${set ? v : 0}" data-bal="${esc(q.id)}" aria-label="${esc(q.label)}">
+      <input type="range" class="bal${set ? '' : ' unset'}" min="-${q.range || 5}" max="${q.range || 5}" step="1" value="${set ? v : 0}" data-bal="${esc(q.id)}" aria-label="${esc(q.label)}">
       <div class="ends three"><span>${esc(ends[0])}</span><span>${esc(ends[1])}</span><span>${esc(ends[2])}</span></div>
-      <div class="sdesc" id="desc-${esc(q.id)}">${set ? esc(balText(v)) : 'Move the dot to where you were'}</div>
+      <div class="sdesc" id="desc-${esc(q.id)}">${set ? esc(balText(q, v)) : 'Move the dot to where you were'}</div>
       <button type="button" class="linkbtn" data-clear="${esc(q.id)}"${set ? '' : ' hidden'}>Clear</button></div>`;
   }
   if(q.type === 'scale'){
@@ -278,6 +301,7 @@ function viewHwDetail(h){
     <div class="head"><h1>${esc(h.title)}</h1>
       ${h.due ? `<p>Due ${esc(fmt(h.due))}</p>` : ''}
       ${h.answer ? `<div class="donebox">Handed in ${esc(fmtTs(h.answer.created_at))}. You can change your answers below.</div>` : ''}
+      ${hwQueue[h.id] ? '<p class="pending">Not sent yet. Your answers are saved on this phone and go out by themselves once the connection works.</p>' : ''}
     </div>
     ${h.body ? `<div class="card task">${esc(h.body)}</div>` : ''}
     ${h.video ? `<div class="card vid">${vid ? `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(vid)}?rel=0&playsinline=1" title="${esc(h.title)}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>` : ''}
@@ -657,8 +681,8 @@ async function finishWorkout(btn){
   const entry = {id: uuid(), date: gs.date, answers, created_at: new Date().toISOString()};
   try{ await rpc('journal_save', {p_code: CODE, p_id: entry.id, p_date: entry.date, p_answers: answers}); entries.unshift(entry); ls.set('entries-' + CODE, entries); }
   catch(err){
-    if(err.status && err.status < 500){ btn.disabled = false; btn.textContent = 'Finish workout'; toast('Couldn’t save: ' + err.message); return; }
-    queue.push(entry); ls.set('queue-' + CODE, queue); toast('No internet. Saved on this phone, it gets sent later.');
+    if(err.server && err.status < 500){ btn.disabled = false; btn.textContent = 'Finish workout'; toast('Couldn’t save: ' + err.message); return; }
+    queue.push(entry); ls.set('queue-' + CODE, queue); toast(keptText(err));
   }
   gs = null; gUI.edit = false; gUI.summary = entry.id; saveGs();
   location.hash = '#today'; route(); window.scrollTo({top: 0, behavior: 'smooth'});
@@ -819,9 +843,9 @@ async function saveJournal(btn, answers){
     entries.unshift(entry); ls.set('entries-' + CODE, entries);
     toast(player.config.doneMessage || 'Saved. See you after the next one.');
   }catch(err){
-    if(err.status && err.status < 500){ btn.disabled = false; btn.textContent = 'Save entry'; toast('Couldn’t save: ' + err.message); return; }
+    if(err.server && err.status < 500){ btn.disabled = false; btn.textContent = 'Save entry'; toast('Couldn’t save: ' + err.message); return; }
     queue.push(entry); ls.set('queue-' + CODE, queue);
-    toast('No internet. Saved on this phone, it gets sent later.');
+    toast(keptText(err));
   }
   draft = {}; ls.set('draft-' + CODE, draft); route(); window.scrollTo({top: 0, behavior: 'smooth'});
 }
@@ -833,11 +857,13 @@ async function saveHomework(btn, answers){
     h.answer = first ? {answers, created_at: now, updated_at: null} : Object.assign({}, h.answer, {answers, updated_at: now});
     ls.set('homework-' + CODE, homework);
     delete hwDrafts[h.id]; ls.set('hwdrafts-' + CODE, hwDrafts);
+    delete hwQueue[h.id]; ls.set('hwqueue-' + CODE, hwQueue);
     location.hash = first ? '#homework' : '#past/hw';
     toast(first ? 'Homework handed in. Nice work.' : 'Changes saved.');
   }catch(err){
-    btn.disabled = false; btn.textContent = btn.dataset.label;
-    toast('Couldn’t hand it in. Check your internet and try again. Your answers are kept.');
+    if(err.server && err.status < 500){ btn.disabled = false; btn.textContent = btn.dataset.label; toast('Couldn’t hand it in: ' + err.message + '. Your answers are kept.'); return; }
+    hwQueue[h.id] = {answers, draft: JSON.stringify(hwDrafts[h.id] || {})}; ls.set('hwqueue-' + CODE, hwQueue);
+    route(); toast(keptText(err));
   }
 }
 
@@ -857,10 +883,7 @@ document.addEventListener('click', async e => {
       form.qs.filter(x => x.clear && conds(x).some(c => c.q === id && !hit(c, d[id]))).forEach(x => { delete d[x.id]; }); saveDraft();
       const y = window.scrollY; route(); window.scrollTo(0, y); return;
     }
-    form.qs.filter(x => x.type === 'average' && (x.of || []).includes(id)).forEach(x => {
-      const out = document.getElementById('avg-' + x.id), a = avgOf(x);
-      if(out) out.innerHTML = a == null ? '–' : a + '<small>/10</small>';
-    });
+    updateAvg(id);
     return;
   }
   if(t.closest('[data-save]')){
@@ -904,10 +927,17 @@ document.addEventListener('click', async e => {
     return;
   }
 });
+function updateAvg(id){
+  form.qs.filter(x => x.type === 'average' && (x.of || []).includes(id)).forEach(x => {
+    const out = document.getElementById('avg-' + x.id), a = avgOf(x);
+    if(out) out.innerHTML = a == null ? '–' : a + '<small>/10</small>';
+  });
+}
 function setBalance(el){
   const id = el.dataset.bal; form.d[id] = Number(el.value); saveDraft();
   el.classList.remove('unset');
-  const d = document.getElementById('desc-' + id); if(d) d.textContent = balText(form.d[id]);
+  const d = document.getElementById('desc-' + id); if(d) d.textContent = balText(form.qs.find(x => x.id === id && visible(x)) || {}, form.d[id]);
+  updateAvg(id);
   const c = el.parentElement.querySelector('[data-clear]'); if(c) c.hidden = false;
 }
 document.addEventListener('input', e => {
@@ -922,6 +952,7 @@ document.addEventListener('change', e => {
   if(e.target.id === 'j-date'){ draft._date = e.target.value && e.target.value <= today() ? e.target.value : today(); saveDraft(); }
 });
 window.addEventListener('online', flushQueue);
+document.addEventListener('visibilitychange', () => { if(!document.hidden) flushQueue(); });
 
 /* ---------- start ---------- */
 (async function start(){

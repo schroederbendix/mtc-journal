@@ -42,10 +42,11 @@ async function rpc(fn, body){
 }
 
 /* ---------- answer formatting (same as the player app) ---------- */
-const balText = v => v === 0 ? 'In the middle' : v < 0 ? (v >= -2 ? 'A bit too loose' : 'Too loose, unfocused') : (v <= 2 ? 'A bit too tight' : 'Too tight, tense');
+const balText = (q, v) => { const bit = Math.abs(v) <= (q.range || 5) * .4;
+  return (q.score ? (10 - Math.abs(v)) + '/10 · ' : '') + (v === 0 ? 'In the middle' : v < 0 ? (bit ? 'A bit too loose' : 'Too loose, unfocused') : (bit ? 'A bit too tight' : 'Too tight, tense')); };
 const valueText = (q, v) => {
   if(v == null || v === '') return '';
-  if(q.type === 'balance') return typeof v === 'number' ? balText(v) + ' (' + (v > 0 ? '+' : '') + v + ')' : String(v);
+  if(q.type === 'balance') return typeof v === 'number' ? balText(q, v) + ' (' + (v > 0 ? '+' : '') + v + ')' : String(v);
   if(typeof v === 'boolean' || q.type === 'yesno') return v === true ? 'Yes' : v === false ? 'No' : String(v);
   if(q.type === 'scale' || q.type === 'average') return v + '/10';
   if(q.type === 'number') return v + (q.unit ? ' ' + q.unit : '');
