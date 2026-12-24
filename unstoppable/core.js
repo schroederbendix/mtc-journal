@@ -31,7 +31,7 @@ async function rpc(fn, body){
   if(!r.ok || bad){
     const err = new Error((data && data.message) || 'HTTP ' + r.status); err.status = r.status;
     // server: the database itself said no. Everything else (WiFi filter, outage) is worth trying again.
-    err.server = !!(data && data.code) && r.status < 500; throw err;
+    err.server = !!(data && data.code) && (r.status < 500 || data.code === 'P0002'); throw err;   // P0002 ("not found") arrives as a 500
   }
   return data;
 }
