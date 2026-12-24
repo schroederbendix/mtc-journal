@@ -1,5 +1,5 @@
 /* PROJECT UNSTOPPABLE service worker: opens offline. Bump VERSION (and ?v= in the html files) on every change. */
-const VERSION = 'unstoppable-v2';
+const VERSION = 'unstoppable-v3';
 const SHELL = ['./', './index.html', './app.css', './core.js', './app.js', './config.js', './manifest.webmanifest', './icon-192.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 // only this app's old copies: the 1:1 journal keeps its own cache on the same address

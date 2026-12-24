@@ -210,9 +210,10 @@ document.addEventListener('click', async e => {
   if(form && t.dataset && t.dataset.bal && form.d[t.dataset.bal] == null){ setBal(t); return; }   // a tap on the dot in the middle counts too
   if(form && (el = t.closest('[data-q]'))){
     const q = form.qs.find(x => x.id === el.dataset.q), before = U.shown(form).map(x => x.id).join();
-    form.d[q.id] = JSON.parse(el.dataset.val);
+    const val = JSON.parse(el.dataset.val), off = form.d[q.id] === val;   // a second tap on the same answer takes it back
+    if(off) delete form.d[q.id]; else form.d[q.id] = val;
     if(U.shown(form).map(x => x.id).join() !== before){ keep(); document.getElementById('form').outerHTML = formHtml(); }
-    else { el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el)); const d = document.querySelector(`[data-desc="${q.id}"]`); if(d) d.textContent = U.scaleText(q, form.d[q.id]); refresh(); }
+    else { el.parentNode.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b === el && !off)); const d = document.querySelector(`[data-desc="${q.id}"]`); if(d) d.textContent = U.scaleText(q, form.d[q.id]); refresh(); }
     return; }
   if(form && (el = t.closest('[data-save]'))){
     const miss = U.missing(form)[0];
