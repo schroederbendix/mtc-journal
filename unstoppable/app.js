@@ -92,12 +92,19 @@ const shareDef = () => ls.get('share', true);   // new entries and sheets start 
 const VIDEO = {id: '_video', type: 'watched', label: 'Watched the video', required: true};   // ticked under the video, saved with the answers
 const left = miss => { const n = miss.filter(q => q !== VIDEO).length; return n === miss.length ? plural(n, 'question') + ' left' : n ? 'Video and ' + plural(n, 'question') + ' left' : 'Tick off the video first'; };
 const saveBtn = () => { const miss = U.missing(form); return `<button class="btn pri wide${miss.length ? ' locked' : ''}" data-save>${miss.length ? left(miss) : esc(form.label)}</button>`; };
-const formHtml = () => `<div id="form">${U.shown(form).filter(q => q !== VIDEO && !q.hide).map(q => U.inputFor(form, q)).join('')}${form.shared == null ? '' : U.shareRow(form.shared, 'entry')}${saveBtn()}</div>`;
+// score and player type at the bottom of the journal, as soon as every trait is rated
+function dayBox(){
+  const sq = form.qs.find(q => q.type === 'average' && q.hide); if(!sq) return '';
+  const n = sq.of.filter(id => typeof form.d[id] !== 'number').length, r = n ? null : U.dayOf(U.collect(form), S.settings.journal);
+  return `<div class="day" id="day">${r ? `<span class="avgval">${r.score}<small>/10</small></span><span><small>Your average score</small><b>You were ${esc(r.type.name)}</b></span>` : `<span class="avgval">–</span><span><small>Your average score</small><b>Rate ${n === sq.of.length ? 'all ' + n : n + ' more'} to see who you were</b></span>`}</div>`;
+}
+const formHtml = () => `<div id="form">${U.shown(form).filter(q => q !== VIDEO && !q.hide).map(q => U.inputFor(form, q)).join('')}${dayBox()}${form.shared == null ? '' : U.shareRow(form.shared, 'entry')}${saveBtn()}</div>`;
 function openForm(key, qs, vals, extra){ const saved = ls.get(key, null); form = Object.assign({key, qs, d: vals || {}}, extra); if(saved){ form.d = saved.d || {}; if(saved.date && form.date) form.date = saved.date; if(saved.shared != null && form.shared != null) form.shared = saved.shared; } }
 const fromAnswers = A => { const d = {}; (A || []).forEach(a => d[a.id] = a.v); return d; };
 function refresh(){
   keep(); const miss = U.missing(form), b = document.querySelector('[data-save]');
   if(b && !b.disabled){ b.classList.toggle('locked', miss.length > 0); b.textContent = miss.length ? left(miss) : form.label; }
+  const day = document.getElementById('day'); if(day) day.outerHTML = dayBox();
   form.qs.filter(q => q.type === 'average').forEach(q => { const el = document.querySelector(`[data-avg="${q.id}"]`), a = U.avgOf(form, q); if(el) el.innerHTML = a == null ? '–' : a + '<small>/10</small>'; });
 }
 

@@ -81,7 +81,7 @@ const valueText = (q, v) => {
 // the day's score, who you were, best trait and the one to work on
 function dayOf(A, J){
   const sq = (J.questions || []).find(q => q.type === 'average' && q.hide), a = sq && (A || []).find(x => x.id === sq.id); if(!a || typeof a.v !== 'number') return null;
-  const T = sq.of.map(id => ({name: (J.questions.find(q => q.id === id) || {}).short || id, v: ((A.find(x => x.id === id)) || {}).v})).filter(x => typeof x.v === 'number'), vs = T.map(x => x.v), hi = Math.max(...vs), lo = Math.min(...vs);
+  const T = sq.of.map(id => ({name: (J.questions.find(q => q.id === id) || {}).short || id, v: scoreOf(J.questions.find(q => q.id === id), ((A.find(x => x.id === id)) || {}).v)})).filter(x => typeof x.v === 'number'), vs = T.map(x => x.v), hi = Math.max(...vs), lo = Math.min(...vs);
   return {score: a.v, type: (J.types || []).find(t => a.v >= t.min) || {name: '', text: ''}, traits: T, best: hi > lo ? T.filter(x => x.v === hi).map(x => x.name) : [], next: hi > lo ? T.filter(x => x.v === lo).map(x => x.name) : []};
 }
 const answersList = (A, qs, skip) => `<dl>${(A || []).filter(a => a !== skip && !blank(a.v)).map(a =>

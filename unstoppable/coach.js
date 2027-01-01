@@ -125,7 +125,7 @@ function viewBuilder(){
       <div class="card">${F('', 'Week', '', `<select class="field" data-b="week">${weeks}</select>`)}${F('', 'Title', '', inp('title', 'This point only'))}${F('', 'One sentence about it', 'Shows under the title', inp('summary', 'What this week is about'))}</div>
       <div class="card">${F('', 'Video link', 'YouTube plays inside the app. Upload it as “Unlisted” if only the players should find it. Players have to tick off that they watched it.', inp('video', 'https://youtu.be/…'))}
         ${F('', 'Lesson', 'Write **bold** for bold, start a line with - for a bullet, with ## for a heading.', area('lesson', 10, 'The lesson in your own words'))}</div>
-      <div class="card">${F('', 'Task on court', 'Also shows in their journal as this week’s task', area('task', 4, 'Say “this point only” before each point.'))}
+      <div class="card">${F('', 'Task on court', 'What they work on between now and next Sunday', area('task', 4, 'Say “this point only” before each point.'))}
         ${F('', 'Sheet', 'Optional: the notebook page they write this week. They can keep it in their archive.', inp('sheet', 'My thoughts under pressure'))}</div>
       <div class="card"><h2>Assignment</h2><p class="mute small">Every question has to be answered before they can hand it in.</p>${B.rows.map(rowHtml).join('')}<button class="btn sm" data-addq style="margin-top:16px">Add question</button></div>
       <div class="card"><h2>Optional: go deeper</h2><p class="mute small">Videos, articles or books on this topic. Players see them at the end of the week, marked as optional.</p>${B.res.map((r, i) => `<div class="rowed"><div class="bhead"><b>Link ${i + 1}</b><button class="icon" data-rmres="${i}" aria-label="Delete link">✕</button></div>
