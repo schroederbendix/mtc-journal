@@ -23,10 +23,10 @@ const todo = m => { const d = m.data || {}, a = []; if(!d.video) a.push('video')
 const sw = m => `<button class="sw" role="switch" aria-checked="${!!m.visible}" data-vis="${esc(m.id)}" aria-label="Players can see ${esc(m.title || 'this module')}"><i></i>${m.visible ? 'Visible' : 'Hidden'}</button>`;
 function viewModules(){
   const n = active().length, on = S.modules.filter(m => m.visible).length;
-  return `<div class="head"><h1>Modules</h1><p>Build them during the week. Players only see a module when you switch it to Visible.</p></div>
+  return `<div class="head"><h1>Modules</h1><p>Build them during the week. A week opens for a player when you’ve switched it to Visible, its Sunday has come and they’ve finished the week before.</p></div>
     <div class="actions"><button class="btn pri" data-new>New module</button><span class="mute small">${on} of ${S.modules.length} visible</span></div>
     <div class="rows one">${S.modules.map(m => { const miss = todo(m); return `<div class="mrow${m.visible ? ' on' : ''}"><a href="#module/${esc(m.id)}"><span class="num">${m.week || '•'}</span>
-      <span class="rt"><b>${esc(m.title || 'Untitled')}</b><small>${m.visible ? `${m.done} of ${n} handed in` : `${m.week && opens(m.week) >= today() ? 'Planned for ' + esc(fmt(opens(m.week))) + '. ' : ''}${miss.length ? 'Still missing: ' + miss.join(', ') : 'Ready'}`}</small></span></a>${sw(m)}</div>`; }).join('') || '<p class="mute empty">No modules yet.</p>'}</div>`;
+      <span class="rt"><b>${esc(m.title || 'Untitled')}</b><small>${m.visible ? `${m.week > 1 && opens(m.week) > today() ? 'Opens ' + esc(fmt(opens(m.week))) + '. ' : ''}${m.done} of ${n} handed in` : `${m.week && opens(m.week) >= today() ? 'Planned for ' + esc(fmt(opens(m.week))) + '. ' : ''}${miss.length ? 'Still missing: ' + miss.join(', ') : 'Ready'}`}</small></span></a>${sw(m)}</div>`; }).join('') || '<p class="mute empty">No modules yet.</p>'}</div>`;
 }
 async function setVisible(id, v){
   if(B && B.id === id){ const bad = v && problem(B); if(bad){ toast(bad + '.'); return; } if(!await save()) return; }
@@ -34,7 +34,7 @@ async function setVisible(id, v){
   if(v && m && (!m.title || todo(m).length === 4)){ toast('Give it a title and some content first.'); return; }
   await rpc('cohort_coach_module_visible', {p_id: id, p_visible: v});
   if(m) m.visible = v; if(B && B.id === id) B.visible = v;
-  toast(v ? weekName(m.week) + ' is visible to all players now.' : weekName(m.week) + ' is hidden. Handed-in work stays saved.');
+  toast(v ? weekName(m.week) + (m.week > 1 ? (opens(m.week) > today() ? ' is on. It opens ' + fmt(opens(m.week)) : ' is open now') + ' for everyone who finished the week before.' : ' is visible to all players now.') : weekName(m.week) + ' is hidden. Handed-in work stays saved.');
 }
 
 /* ---------- module builder ---------- */
@@ -123,7 +123,7 @@ function viewBuilder(){
     ${B.old ? `<div class="card hint"><div><b>There is older unsaved text on this device</b><p class="mute small">This module was changed somewhere else since then.</p></div><div class="bctl"><button class="btn sm" data-old="use">Use it</button><button class="btn sm" data-old="drop">Delete it</button></div></div>` : ''}
     <div class="build" data-show="${B.show}"><div class="edit">
       <div class="card">${F('', 'Week', '', `<select class="field" data-b="week">${weeks}</select>`)}${F('', 'Title', '', inp('title', 'This point only'))}${F('', 'One sentence about it', 'Shows under the title', inp('summary', 'What this week is about'))}</div>
-      <div class="card">${F('', 'Video link', 'YouTube plays inside the app. Upload it as “Unlisted” if only the players should find it.', inp('video', 'https://youtu.be/…'))}
+      <div class="card">${F('', 'Video link', 'YouTube plays inside the app. Upload it as “Unlisted” if only the players should find it. Players have to tick off that they watched it.', inp('video', 'https://youtu.be/…'))}
         ${F('', 'Lesson', 'Write **bold** for bold, start a line with - for a bullet, with ## for a heading.', area('lesson', 10, 'The lesson in your own words'))}</div>
       <div class="card">${F('', 'Task on court', 'Also shows in their journal as this week’s task', area('task', 4, 'Say “this point only” before each point.'))}
         ${F('', 'Sheet', 'Optional: the notebook page they write this week. They can keep it in their archive.', inp('sheet', 'My thoughts under pressure'))}</div>

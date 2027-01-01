@@ -103,14 +103,16 @@ function inputFor(f, q){
 }
 
 /* ---------- a module, exactly as the player sees it ---------- */
+const hasVideo = m => !!safeUrl((m.data || {}).video);
+const watchBtn = (on, fixed) => `<div class="q watch"><button type="button" ${fixed ? 'disabled' : 'data-q="_video" data-val="true"'} aria-pressed="${!!on}"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg></i>I’ve watched the video</button></div>`;
 function moduleView(m, o){
   const d = m.data || {}, vid = ytId(d.video), link = safeUrl(d.video), res = (d.resources || []).filter(r => safeUrl(r.url));
   return `<div class="head"><p class="wk">${weekName(m.week)}</p><h1>${esc(m.title || 'Untitled module')}</h1>${d.summary ? `<p>${esc(d.summary)}</p>` : ''}${o.status || ''}</div>
     ${vid ? `<div class="video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(vid)}?rel=0&playsinline=1" title="${esc(m.title)}" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe></div>` : ''}
-    ${link ? `<p class="under"><a href="${esc(link)}" target="_blank" rel="noopener">${vid ? 'Open in YouTube' : 'Open the video'}</a></p>` : ''}
+    ${link ? `<p class="under"><a href="${esc(link)}" target="_blank" rel="noopener">${vid ? 'Open in YouTube' : 'Open the video'}</a></p>${o.watch == null ? watchBtn(false) : o.watch}` : ''}
     ${d.lesson ? `<section class="card rich"><h2>Lesson</h2>${rich(d.lesson)}</section>` : ''}
     ${d.task ? `<section class="card rich"><h2>On court this week</h2>${rich(d.task)}</section>` : ''}
-    ${d.sheet ? `<section class="card rich"><h2>Your sheet: ${esc(d.sheet)}</h2><p class="mute">Write it in your own notebook, or keep it here in your archive.</p>${o.sheetBtn || '<span class="btn sm">Write this sheet</span>'}</section>` : ''}
+    ${d.sheet ? `<section class="card rich" id="sheet"><h2>Your sheet: ${esc(d.sheet)}</h2><p class="mute">Write it in your own notebook, or keep it here in your archive.</p>${o.sheetBtn || '<span class="btn sm">Write this sheet</span>'}</section>` : ''}
     ${(d.questions || []).length ? `<section class="card" id="assignment"><h2>Assignment</h2>${o.form}</section>` : o.noQ || ''}
     ${res.length ? `<section class="card optional"><h2>Go deeper <span class="tag">Optional</span></h2><p class="mute">Not part of your week. Only if you want more on this topic.</p><ul class="res">${res.map(r => `<li><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.title || r.url)}${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}</a></li>`).join('')}</ul></section>` : ''}`;
 }
@@ -145,5 +147,5 @@ function workCard(w, foot){
     <details><summary>Answers</summary>${answersList(w.answers, w.questions)}</details>${foot || ''}</article>`;
 }
 return {esc, today, parse, addDays, daysBetween, fmt, fmtLong, fmtTs, uuid, plural, store, toast, rpc, safeUrl, ytId, rich, visible, shown, avgOf, missing, collect,
-  scaleText, balText, answersList, inputFor, moduleView, weekName, charts, entryCard, workCard};
+  scaleText, balText, answersList, inputFor, hasVideo, watchBtn, moduleView, weekName, charts, entryCard, workCard};
 })();

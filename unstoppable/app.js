@@ -64,11 +64,22 @@ async function flush(){
 /* ---------- the program ---------- */
 const P = () => Object.assign({name: 'PROJECT UNSTOPPABLE', start: '2027-01-24', weeks: 12}, S.settings.program);
 const opens = w => addDays(P().start, 7 * (w - 1));
-const current = D => D.modules.length ? D.modules[D.modules.length - 1] : null;
 const workOf = (D, id) => D.work.find(w => w.module === id);
-// journal questions; the two task questions use the task of the newest week that has one
+// A visible week opens when its Sunday has come and every visible week before it is handed in. Week 1 opens as soon as
+// Bendix makes it visible. Work that was handed in once always stays open.
+function lockOf(D, m){
+  if(workOf(D, m.id)) return null;
+  if(m.week > 1 && opens(m.week) > today()) return {date: opens(m.week)};
+  const prev = D.modules.find(x => x.week < m.week && !workOf(D, x.id));
+  return prev ? {prev} : null;
+}
+const openMods = D => D.modules.filter(m => !lockOf(D, m));
+const current = D => openMods(D).pop() || null;
+const nextOf = (D, m) => D.modules.find(x => x.week > m.week);
+const lockText = l => l.date ? 'Opens ' + fmt(l.date) : 'Finish ' + weekName(l.prev.week).toLowerCase() + ' to open it';
+// journal questions; the two task questions use the task of the newest open week that has one
 function journalQs(){
-  const J = S.settings.journal || {}, m = S.modules.filter(x => x.data.task).pop();
+  const J = S.settings.journal || {}, m = openMods(data()).filter(x => x.data.task).pop();
   return (J.questions || []).filter(q => !q.weekTask || m).map(q => q.weekTask === 'show' ? Object.assign({}, q, {task: m.data.task,
     taskTitle: weekName(m.week) + ': ' + m.title, store: q.label + ' (' + weekName(m.week) + ': ' + m.title + ')'}) : q);
 }
@@ -77,27 +88,29 @@ function streak(D){ const days = new Set(D.entries.map(e => e.date)); let n = 0,
 /* ---------- forms: journal entry, assignment ---------- */
 let form = null;   // {key, qs, d, date?, label, submit}
 const keep = () => { if(form) ls.set(form.key, {d: form.d, date: form.date}); };
-const left = n => plural(n, 'question') + ' left';
-const saveBtn = () => { const n = U.missing(form).length; return `<button class="btn pri wide${n ? ' locked' : ''}" data-save>${n ? left(n) : esc(form.label)}</button>`; };
-const formHtml = () => `<div id="form">${U.shown(form).map(q => U.inputFor(form, q)).join('')}${saveBtn()}</div>`;
+const VIDEO = {id: '_video', type: 'watched', label: 'Watched the video', required: true};   // ticked under the video, saved with the answers
+const left = miss => { const n = miss.filter(q => q !== VIDEO).length; return n === miss.length ? plural(n, 'question') + ' left' : n ? 'Video and ' + plural(n, 'question') + ' left' : 'Tick off the video first'; };
+const saveBtn = () => { const miss = U.missing(form); return `<button class="btn pri wide${miss.length ? ' locked' : ''}" data-save>${miss.length ? left(miss) : esc(form.label)}</button>`; };
+const formHtml = () => `<div id="form">${U.shown(form).filter(q => q !== VIDEO).map(q => U.inputFor(form, q)).join('')}${saveBtn()}</div>`;
 function openForm(key, qs, vals, extra){ const saved = ls.get(key, null); form = Object.assign({key, qs, d: vals || {}}, extra); if(saved){ form.d = saved.d || {}; if(saved.date && form.date) form.date = saved.date; } }
 const fromAnswers = A => { const d = {}; (A || []).forEach(a => d[a.id] = a.v); return d; };
 function refresh(){
-  keep(); const n = U.missing(form).length, b = document.querySelector('[data-save]');
-  if(b && !b.disabled){ b.classList.toggle('locked', n > 0); b.textContent = n ? left(n) : form.label; }
+  keep(); const miss = U.missing(form), b = document.querySelector('[data-save]');
+  if(b && !b.disabled){ b.classList.toggle('locked', miss.length > 0); b.textContent = miss.length ? left(miss) : form.label; }
   form.qs.filter(q => q.type === 'average').forEach(q => { const el = document.querySelector(`[data-avg="${q.id}"]`), a = U.avgOf(form, q); if(el) el.innerHTML = a == null ? '–' : a + '<small>/10</small>'; });
 }
 
 /* ---------- views ---------- */
 const kept = 'Saved on this device. It gets sent when the connection works.';
+const LOCK = '<svg viewBox="0 0 24 24" role="img" aria-label="Locked"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></svg>';
 function viewWeeks(D){
-  const p = P(), cur = current(D), t = today(), wait = daysBetween(t, p.start), max = Math.max(p.weeks, ...D.modules.map(m => m.week));
+  const p = P(), cur = current(D), next = cur && nextOf(D, cur), nl = next && lockOf(D, next), t = today(), wait = daysBetween(t, p.start), max = Math.max(p.weeks, ...D.modules.map(m => m.week));
   const doneN = D.modules.filter(m => m.week > 0 && workOf(D, m.id)).length, s = streak(D);
   const hero = cur ? `<p class="wk">${weekName(cur.week)}</p><h1>${esc(cur.title)}</h1>${cur.data.summary ? `<p>${esc(cur.data.summary)}</p>` : ''}
-      <a class="btn pri" href="#m/${esc(cur.id)}">${workOf(D, cur.id) ? 'Look at it again' : 'Open ' + weekName(cur.week).toLowerCase()}</a>${wait > 0 && cur.week === 0 ? `<p class="small">Week 1 opens ${esc(fmtLong(p.start))}.</p>` : ''}`
+      <a class="btn pri" href="#m/${esc(cur.id)}">${workOf(D, cur.id) ? 'Look at it again' : 'Open ' + weekName(cur.week).toLowerCase()}</a>${wait > 0 && cur.week === 0 ? `<p class="small">Week 1 opens ${esc(fmtLong(p.start))}.</p>` : nl ? `<p class="small">${nl.date ? `${weekName(next.week)} opens ${esc(fmtLong(nl.date))}${workOf(D, cur.id) ? '' : ', once you’ve finished this one'}.` : `Finish this one to open ${weekName(next.week).toLowerCase()}.`}</p>` : ''}`
     : wait > 0 ? `<p class="wk">Hi ${esc(S.player.name)}</p><h1>${plural(wait, 'day')} to go</h1><p>Week 1 opens on ${esc(fmtLong(p.start))}. Start your journal now, so you can see where you began.</p><a class="btn pri" href="#journal">Write in your journal</a>`
     : `<p class="wk">Hi ${esc(S.player.name)}</p><h1>Week 1 is almost ready</h1><p>I’m putting the last things together. Check back soon.</p>`;
-  const row = m => { const w = workOf(D, m.id); return `<a class="row${w ? ' done' : ''}" href="#m/${esc(m.id)}"><span class="num">${w ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>' : m.week || '•'}</span>
+  const row = m => { const w = workOf(D, m.id), l = lockOf(D, m); return l ? `<a class="row lock" href="#m/${esc(m.id)}"><span class="num">${LOCK}</span><span class="rt"><b>${esc(m.title)}</b><small>${esc(lockText(l))}</small></span></a>` : `<a class="row${w ? ' done' : ''}" href="#m/${esc(m.id)}"><span class="num">${w ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>' : m.week || '•'}</span>
     <span class="rt"><b>${esc(m.title)}</b><small>${w ? (w.pending ? 'Waiting to be sent' : 'Done') : m === cur ? 'This week' : 'Open'}</small></span><span class="go" aria-hidden="true">›</span></a>`; };
   let list = '';
   for(let w = 0; w <= max; w++){ const ms = D.modules.filter(m => m.week === w);
@@ -113,19 +126,24 @@ function installCard(){
   return `<div class="card hint"><div><b>Put this on your home screen</b><p class="mute small">${ios ? 'In Safari, tap Share, then “Add to Home Screen”.' : 'In Chrome, open the menu, then tap “Install app” or “Add to Home screen”.'}</p></div><button class="btn sm" data-noinstall>Got it</button></div>`;
 }
 function viewModule(D, m){
-  const w = workOf(D, m.id), qs = m.data.questions || [];
-  form = null;
-  if(qs.length) openForm('hw-' + m.id, qs, w ? fromAnswers(w.answers) : {}, {label: w ? 'Save changes' : 'Hand in', submit: () => handIn(m)});
+  const w = workOf(D, m.id), qs = m.data.questions || [], seen = w && w.answers.some(a => a.id === VIDEO.id), video = U.hasVideo(m);
+  openForm('hw-' + m.id, (video ? [VIDEO] : []).concat(qs), w ? fromAnswers(w.answers) : {}, {label: w ? 'Save changes' : qs.length ? 'Hand in' : 'I’ve done this week', submit: () => handIn(m)});
+  const next = w && nextOf(D, m), nl = next && lockOf(D, next);
   const have = m.data.sheet && D.sheets.find(s => s.title.toLowerCase() === m.data.sheet.toLowerCase());
   return `<a class="back" href="#weeks">‹ All weeks</a>` + moduleView(m, {
-    status: w ? `<p class="ok">${w.pending ? kept : 'Handed in ' + esc(fmtTs(w.created_at)) + (qs.length ? '. You can still change your answers.' : '.')}</p>` : '',
-    sheetBtn: `<a class="btn sm" href="${have ? '#sheet/' + esc(have.id) : '#sheet/new/' + encodeURIComponent(m.data.sheet || '')}">${have ? 'Open your sheet' : 'Write this sheet'}</a>`,
-    form: qs.length ? formHtml() : '', noQ: w ? '' : `<button class="btn pri wide" data-done="${esc(m.id)}">I’ve done this week</button>`});
+    status: w ? `<p class="ok">${w.pending ? kept : 'Handed in ' + esc(fmtTs(w.created_at)) + (qs.length ? '. You can still change your answers.' : '.')}</p>${!next ? '' : nl ? (nl.date ? `<p>${weekName(next.week)} opens ${esc(fmtLong(nl.date))}.</p>` : '') : `<a class="btn sm nextwk" href="#m/${esc(next.id)}">Go to ${weekName(next.week).toLowerCase()}</a>`}` : '',
+    watch: seen ? U.watchBtn(true, true) : w && !qs.length ? '' : U.watchBtn(!!form.d[VIDEO.id]),
+    sheetBtn: `<a class="btn sm" href="#m/${esc(m.id)}/sheet">${have ? 'Open your sheet' : 'Write this sheet'}</a>`,
+    form: qs.length ? formHtml() : '', noQ: w ? '' : formHtml()});
 }
-async function handIn(m, answers){
-  const first = !workOf(data(), m.id);
-  const ok = await send('work:' + m.id, 'cohort_work_save', {p_module: m.id, p_answers: answers || U.collect(form)}, {week: m.week, title: m.title, questions: m.data.questions});
-  if(form){ ls.del(form.key); } form = null; route(); scrollTo(0, 0); toast(!ok ? kept : first ? weekName(m.week) + ' handed in. Nice work.' : 'Changes saved.');
+function viewLocked(D, m, l){
+  return `<a class="back" href="#weeks">‹ All weeks</a><div class="head"><p class="wk">${weekName(m.week)}</p><h1>${esc(m.title)}</h1><p>${l.date ? `This week opens ${esc(fmtLong(l.date))}.` : `Finish ${weekName(l.prev.week).toLowerCase()} first: ${U.hasVideo(l.prev) ? 'watch the video, tick it off and hand in your answers' : 'hand in your answers'}. Then this week opens.`}</p>
+    ${l.prev ? `<a class="btn pri nextwk" href="#m/${esc(l.prev.id)}">Go to ${weekName(l.prev.week).toLowerCase()}</a>` : ''}</div>`;
+}
+async function handIn(m){
+  const first = !workOf(data(), m.id), got = U.collect(form), answers = got.length ? got : [{id: 'done', q: 'Done', v: true}];
+  const ok = await send('work:' + m.id, 'cohort_work_save', {p_module: m.id, p_answers: answers}, {week: m.week, title: m.title, questions: m.data.questions});
+  if(form){ ls.del(form.key); } form = null; route(); scrollTo(0, 0); toast(!ok ? kept : first ? weekName(m.week) + ' handed in. Nice work.' + (() => { const D = data(), n = nextOf(D, m); return n && !lockOf(D, n) ? ' ' + weekName(n.week) + ' is open now.' : ''; })() : 'Changes saved.');
 }
 function viewJournal(D){
   const J = S.settings.journal || {}, wrote = D.entries.some(e => e.date === today());
@@ -158,10 +176,11 @@ function viewArchive(D, tab){
 }
 const empty = t => `<p class="mute empty">${esc(t)}</p>`;
 let sheet = null;   // {id, title, body, isNew}
-function viewSheet(D, id, title){
+function viewSheet(D, id, title, from){   // from = the module it was opened in; back, save and delete return there
   const s = id && D.sheets.find(x => x.id === id), key = 'sheet-' + (s ? s.id : 'new:' + (title || '')), saved = ls.get(key, null);
   sheet = Object.assign({key, id: s ? s.id : uuid(), isNew: !s, title: s ? s.title : title || '', body: s ? s.body : ''}, saved || {});
-  return `<div class="narrow"><a class="back" href="#archive/sheets">‹ Sheets</a><div class="head"><h1>${s ? 'Your sheet' : 'New sheet'}</h1></div><div class="card">
+  sheet.back = from ? '#m/' + from.id : '#archive/sheets';
+  return `<div class="narrow"><a class="back" href="${esc(sheet.back)}">‹ ${from ? weekName(from.week) : 'Sheets'}</a><div class="head"><h1>${s ? 'Your sheet' : 'New sheet'}</h1></div><div class="card">
     <label class="q"><span class="lbl">Title</span><input class="field" data-sheet="title" maxlength="200" value="${esc(sheet.title)}" placeholder="My player identity"></label>
     <label class="q"><span class="lbl">Text</span><textarea class="line tall" data-sheet="body" rows="14" maxlength="38000" placeholder="Write it in your own words.">${esc(sheet.body)}</textarea></label>
     <button class="btn pri wide" data-sheet-save>Save sheet</button>${s ? '<button class="linkbtn danger" data-sheet-del>Delete this sheet</button>' : ''}</div></div>`;
@@ -181,7 +200,9 @@ function route(){
     app.innerHTML = `<div class="head"><h1>${!CODE ? 'Open your personal link' : unknown ? 'That link didn’t work' : 'You’re offline'}</h1><p>${!CODE ? 'Bendix sends every player their own link. Open that one and you’re in.' : unknown ? 'Ask Bendix to send you your link again.' : 'Connect to the internet and open the app again.'}</p></div>`; return; }
   nav.hidden = false; document.getElementById('who').textContent = S.player.name;
   const D = data(), h = location.hash || '#weeks'; let m, tab = 'weeks', html;
-  if((m = h.match(/^#m\/([\w-]+)/)) && (m = D.modules.find(x => x.id === m[1]))) html = viewModule(D, m);
+  if((m = h.match(/^#m\/([\w-]+)/)) && (m = D.modules.find(x => x.id === m[1]))){
+    const l = lockOf(D, m), name = (m.data.sheet || '').toLowerCase(), s = name && D.sheets.find(x => x.title.toLowerCase() === name);
+    html = l ? viewLocked(D, m, l) : name && /\/sheet$/.test(h) ? viewSheet(D, s ? s.id : null, m.data.sheet, m) : viewModule(D, m); }
   else if(h === '#journal'){ tab = 'journal'; html = viewJournal(D); }
   else if((m = h.match(/^#entry\/([\w-]+)/)) && (m = D.entries.find(x => x.id === m[1]))){ tab = 'archive'; html = viewEntry(D, m); }
   else if((m = h.match(/^#archive(?:\/(\w+))?/))){ tab = 'archive'; html = viewArchive(D, m[1] || 'journal'); }
@@ -192,7 +213,8 @@ function route(){
   app.innerHTML = (online ? '' : `<p class="offline">You’re offline. You can keep writing, it gets sent later.</p>`) + html;
   nav.querySelectorAll('a').forEach(a => a.dataset.tab === tab ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
-addEventListener('hashchange', () => { route(); scrollTo(0, 0); });
+addEventListener('hashchange', e => { route(); scrollTo(0, 0);
+  const s = e.oldURL.endsWith(location.hash + '/sheet') && document.getElementById('sheet'); if(s) s.scrollIntoView({block: 'center'}); });   // back from the sheet: same spot in the week
 
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
@@ -217,24 +239,22 @@ document.addEventListener('click', async e => {
     return; }
   if(form && (el = t.closest('[data-save]'))){
     const miss = U.missing(form)[0];
-    if(miss){ const x = document.querySelector(`#form [data-q="${miss.id}"],#form [data-in="${miss.id}"],#form [data-bal="${miss.id}"]`), box = x && x.closest('.q');
+    if(miss){ const x = document.querySelector(`#app [data-q="${miss.id}"],#form [data-in="${miss.id}"],#form [data-bal="${miss.id}"]`), box = x && x.closest('.q');
       if(box){ box.scrollIntoView({behavior: 'smooth', block: 'center'}); box.classList.remove('flag'); void box.offsetWidth; box.classList.add('flag'); } return; }
     el.disabled = true; el.textContent = 'Saving…';
     try{ await form.submit(); }catch(err){ toast('Couldn’t save: ' + err.message); }
     const b = document.querySelector('[data-save]'); if(b && form){ b.disabled = false; refresh(); }
     return; }
-  if((el = t.closest('[data-done]'))){ el.disabled = true; const m = S.modules.find(x => x.id === el.dataset.done);
-    try{ await handIn(m, [{id: 'done', q: 'Done', v: true}]); }catch(err){ el.disabled = false; toast('Couldn’t save: ' + err.message); } return; }
   if(t.closest('[data-noinstall]')){ base.set('noinstall', true); route(); return; }
   if(sheet && (el = t.closest('[data-sheet-save]'))){
     if(!sheet.title.trim()){ toast('Give your sheet a title.'); return; }
     el.disabled = true; const s = sheet;
-    try{ const ok = await send('sheet:' + s.id, 'cohort_sheet_save', {p_id: s.id, p_title: s.title.trim(), p_body: s.body}); ls.del(s.key); location.hash = '#archive/sheets'; toast(ok ? 'Sheet saved.' : kept); }
+    try{ const ok = await send('sheet:' + s.id, 'cohort_sheet_save', {p_id: s.id, p_title: s.title.trim(), p_body: s.body}); ls.del(s.key); location.hash = s.back; toast(ok ? 'Sheet saved.' : kept); }
     catch(err){ el.disabled = false; toast('Couldn’t save: ' + err.message); } return; }
   if(sheet && (el = t.closest('[data-sheet-del]'))){
     if(!el.dataset.sure){ el.dataset.sure = 1; el.textContent = 'Tap again to delete it for good'; return; }
     const s = sheet; ls.del(s.key);
-    try{ await send('sheet:' + s.id, 'cohort_sheet_delete', {p_id: s.id}); location.hash = '#archive/sheets'; toast('Sheet deleted.'); }catch(err){ toast('Couldn’t delete: ' + err.message); } }
+    try{ await send('sheet:' + s.id, 'cohort_sheet_delete', {p_id: s.id}); location.hash = s.back; toast('Sheet deleted.'); }catch(err){ toast('Couldn’t delete: ' + err.message); } }
 });
 
 /* ---------- start ---------- */
