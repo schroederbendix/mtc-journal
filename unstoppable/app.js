@@ -18,9 +18,9 @@ const now = () => new Date().toISOString();
 function apply(D, it){
   const a = it.args, put = (list, key, val) => { const i = list.findIndex(x => x[key] === val[key]);
     if(i < 0) list.unshift(Object.assign({created_at: it.at}, val)); else list[i] = Object.assign({}, list[i], val, {updated_at: it.at}); };
-  if(it.fn === 'cohort_entry_save') put(D.entries, 'id', {id: a.p_id, date: a.p_date, answers: a.p_answers, pending: it.pending});
+  if(it.fn === 'cohort_entry_save') put(D.entries, 'id', {id: a.p_id, date: a.p_date, answers: a.p_answers, shared: a.p_shared !== false, pending: it.pending});
   if(it.fn === 'cohort_work_save') put(D.work, 'module', {module: a.p_module, week: it.info.week, title: it.info.title, questions: it.info.questions, answers: a.p_answers, pending: it.pending});
-  if(it.fn === 'cohort_sheet_save') put(D.sheets, 'id', {id: a.p_id, title: a.p_title, body: a.p_body, pending: it.pending});
+  if(it.fn === 'cohort_sheet_save') put(D.sheets, 'id', {id: a.p_id, title: a.p_title, body: a.p_body, shared: a.p_shared !== false, pending: it.pending});
   if(it.fn === 'cohort_sheet_delete') D.sheets = D.sheets.filter(s => s.id !== a.p_id);
 }
 function data(){
@@ -87,12 +87,13 @@ function streak(D){ const days = new Set(D.entries.map(e => e.date)); let n = 0,
 
 /* ---------- forms: journal entry, assignment ---------- */
 let form = null;   // {key, qs, d, date?, label, submit}
-const keep = () => { if(form) ls.set(form.key, {d: form.d, date: form.date}); };
+const keep = () => { if(form) ls.set(form.key, {d: form.d, date: form.date, shared: form.shared}); };
+const shareDef = () => ls.get('share', true);   // new entries and sheets start with the last choice
 const VIDEO = {id: '_video', type: 'watched', label: 'Watched the video', required: true};   // ticked under the video, saved with the answers
 const left = miss => { const n = miss.filter(q => q !== VIDEO).length; return n === miss.length ? plural(n, 'question') + ' left' : n ? 'Video and ' + plural(n, 'question') + ' left' : 'Tick off the video first'; };
 const saveBtn = () => { const miss = U.missing(form); return `<button class="btn pri wide${miss.length ? ' locked' : ''}" data-save>${miss.length ? left(miss) : esc(form.label)}</button>`; };
-const formHtml = () => `<div id="form">${U.shown(form).filter(q => q !== VIDEO).map(q => U.inputFor(form, q)).join('')}${saveBtn()}</div>`;
-function openForm(key, qs, vals, extra){ const saved = ls.get(key, null); form = Object.assign({key, qs, d: vals || {}}, extra); if(saved){ form.d = saved.d || {}; if(saved.date && form.date) form.date = saved.date; } }
+const formHtml = () => `<div id="form">${U.shown(form).filter(q => q !== VIDEO && !q.hide).map(q => U.inputFor(form, q)).join('')}${form.shared == null ? '' : U.shareRow(form.shared, 'entry')}${saveBtn()}</div>`;
+function openForm(key, qs, vals, extra){ const saved = ls.get(key, null); form = Object.assign({key, qs, d: vals || {}}, extra); if(saved){ form.d = saved.d || {}; if(saved.date && form.date) form.date = saved.date; if(saved.shared != null && form.shared != null) form.shared = saved.shared; } }
 const fromAnswers = A => { const d = {}; (A || []).forEach(a => d[a.id] = a.v); return d; };
 function refresh(){
   keep(); const miss = U.missing(form), b = document.querySelector('[data-save]');
@@ -134,7 +135,7 @@ function viewModule(D, m){
     status: w ? `<p class="ok">${w.pending ? kept : 'Handed in ' + esc(fmtTs(w.created_at)) + (qs.length ? '. You can still change your answers.' : '.')}</p>${!next ? '' : nl ? (nl.date ? `<p>${weekName(next.week)} opens ${esc(fmtLong(nl.date))}.</p>` : '') : `<a class="btn sm nextwk" href="#m/${esc(next.id)}">Go to ${weekName(next.week).toLowerCase()}</a>`}` : '',
     watch: seen ? U.watchBtn(true, true) : w && !qs.length ? '' : U.watchBtn(!!form.d[VIDEO.id]),
     sheetBtn: `<a class="btn sm" href="#m/${esc(m.id)}/sheet">${have ? 'Open your sheet' : 'Write this sheet'}</a>`,
-    form: qs.length ? formHtml() : '', noQ: w ? '' : formHtml()});
+    form: qs.length ? '<p class="mute small">Bendix reads what you hand in here.</p>' + formHtml() : '', noQ: w ? '' : formHtml()});
 }
 function viewLocked(D, m, l){
   return `<a class="back" href="#weeks">‹ All weeks</a><div class="head"><p class="wk">${weekName(m.week)}</p><h1>${esc(m.title)}</h1><p>${l.date ? `This week opens ${esc(fmtLong(l.date))}.` : `Finish ${weekName(l.prev.week).toLowerCase()} first: ${U.hasVideo(l.prev) ? 'watch the video, tick it off and hand in your answers' : 'hand in your answers'}. Then this week opens.`}</p>
@@ -147,7 +148,7 @@ async function handIn(m){
 }
 function viewJournal(D){
   const J = S.settings.journal || {}, wrote = D.entries.some(e => e.date === today());
-  openForm('draft', journalQs(), {}, {label: 'Save entry', submit: () => saveEntry(uuid(), true)});
+  openForm('draft', journalQs(), {}, {label: 'Save entry', shared: shareDef(), submit: () => saveEntry(uuid(), true)});
   form.date = (ls.get('draft', {}) || {}).date || today();
   return `<div class="narrow"><div class="head"><h1>${esc(J.title || 'Today’s journal')}</h1><p>${wrote ? 'You’ve written today. Had another practice or match? Add it below.' : esc(J.intro || 'Two minutes, right after practice or a match.')}</p></div>
     <div class="card">${dateRow()}${formHtml()}</div></div>`;
@@ -156,34 +157,44 @@ function viewEntry(D, e){
   // the task questions keep the week they were written for
   const old = id => (e.answers || []).find(a => a.id === id), now = journalQs();
   const qs = ((S.settings.journal || {}).questions || []).filter(q => !q.weekTask || old(q.id) || now.some(x => x.id === q.id)).map(q => q.weekTask && old(q.id) ? Object.assign({}, q, {store: old(q.id).q}) : now.find(x => x.id === q.id) || q);
-  openForm('edit-' + e.id, qs, fromAnswers(e.answers), {label: 'Save changes', submit: () => saveEntry(e.id, false)});
+  openForm('edit-' + e.id, qs, fromAnswers(e.answers), {label: 'Save changes', shared: e.shared !== false, submit: () => saveEntry(e.id, false)});
   form.date = (ls.get(form.key, {}) || {}).date || e.date;
   return `<div class="narrow"><a class="back" href="#archive">‹ Archive</a><div class="head"><h1>Edit entry</h1></div><div class="card">${dateRow()}${formHtml()}</div></div>`;
+}
+function viewResult(D, e){
+  const J = S.settings.journal || {}, r = U.dayOf(e.answers, J), list = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
+  if(!r) return viewArchive(D, 'journal');
+  return `<div class="narrow"><a class="back" href="#archive">‹ Archive</a><section class="hero"><svg class="court" viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path d="M250 -10V210M250 100H410M330 -10V100"/></svg><div class="hin">
+      <p class="wk">${esc(fmtLong(e.date))}</p><p class="bigscore">${r.score}<small>/10</small></p><h1>${e.date === today() ? 'Today you were' : 'You were'} ${esc(r.type.name)}</h1><p>${esc(r.type.text)}</p></div></section>
+    <section class="card"><h2>Your traits</h2><ul class="traits">${r.traits.map(t => `<li><span>${esc(t.name)}</span><i><b style="width:${t.v * 10}%"></b></i><em>${t.v}</em></li>`).join('')}</ul>
+      ${r.best.length ? `<p><span class="mute">Strongest today:</span> <b>${esc(list(r.best))}</b></p><p><span class="mute">Work on next:</span> <b>${esc(list(r.next))}</b></p>` : '<p class="mute">All of them were equal today.</p>'}</section>
+    <p class="mute small">${e.shared === false ? 'Only the date is shared with Bendix.' : 'Bendix can see this entry.'} <a href="#entry/${esc(e.id)}">Change it</a></p></div>`;
 }
 const dateRow = () => `<label class="date"><span class="mute">Date</span><input type="date" id="j-date" value="${esc(form.date)}" max="${today()}"></label>`;
 async function saveEntry(id, isNew){
   if(!form.date || form.date > today()){ toast('Pick a date that isn’t in the future.'); return; }
-  const ok = await send('entry:' + id, 'cohort_entry_save', {p_id: id, p_date: form.date, p_answers: U.collect(form)});
-  ls.del(form.key); form = null; location.hash = '#archive'; toast(!ok ? kept : isNew ? 'Saved. One point at a time.' : 'Changes saved.');
+  const ok = await send('entry:' + id, 'cohort_entry_save', {p_id: id, p_date: form.date, p_answers: U.collect(form), p_shared: form.shared});
+  if(isNew) ls.set('share', form.shared);
+  ls.del(form.key); form = null; location.hash = '#result/' + id; toast(!ok ? kept : isNew ? 'Saved. One point at a time.' : 'Changes saved.');
 }
 function viewArchive(D, tab){
   const T = [['journal', 'Journal', D.entries.length], ['work', 'Assignments', D.work.length], ['sheets', 'Sheets', D.sheets.length]], J = S.settings.journal || {};
   const body = tab === 'work' ? (D.work.length ? D.work.slice().sort((a, b) => b.week - a.week).map(w => U.workCard(w, D.modules.some(m => m.id === w.module) ? `<a class="linkbtn" href="#m/${esc(w.module)}">Open ${weekName(w.week).toLowerCase()}</a>` : '')).join('') : empty('No assignments yet. Everything you hand in lands here.'))
-    : tab === 'sheets' ? `<a class="btn" href="#sheet/new">New sheet</a>` + (D.sheets.length ? `<div class="grid">${D.sheets.map(s => `<a class="card sheet" href="#sheet/${esc(s.id)}"><b>${esc(s.title)}</b><span class="mute small">${s.pending ? 'Waiting to be sent' : 'Changed ' + esc(fmtTs(s.updated_at || s.created_at))}</span><span class="peek">${esc(s.body.slice(0, 160))}</span></a>`).join('')}</div>` : empty('Your own pages: your player identity, your routine, your match plan. Start one whenever you want.'))
-    : D.entries.length ? U.charts(D.entries, J) + D.entries.map(e => U.entryCard(e, J, `<a class="linkbtn" href="#entry/${esc(e.id)}">Edit</a>`)).join('') : empty('No journal entries yet. Write the first one after your next practice.');
-  return `<div class="head"><h1>Archive</h1><p>Everything you’ve written. Only you and Bendix can see it.</p></div>
+    : tab === 'sheets' ? `<a class="btn" href="#sheet/new">New sheet</a>` + (D.sheets.length ? `<div class="grid">${D.sheets.map(s => `<a class="card sheet" href="#sheet/${esc(s.id)}"><b>${esc(s.title)}${s.shared === false ? ' <span class="tag priv">Private</span>' : ''}</b><span class="mute small">${s.pending ? 'Waiting to be sent' : 'Changed ' + esc(fmtTs(s.updated_at || s.created_at))}</span><span class="peek">${esc(s.body.slice(0, 160))}</span></a>`).join('')}</div>` : empty('Your own pages: your player identity, your routine, your match plan. Start one whenever you want.'))
+    : D.entries.length ? U.charts(D.entries, J) + D.entries.map(e => U.entryCard(e, J, `<span class="foot"><a class="linkbtn" href="#result/${esc(e.id)}">See the result</a><a class="linkbtn" href="#entry/${esc(e.id)}">Edit</a></span>`)).join('') : empty('No journal entries yet. Write the first one after your next practice.');
+  return `<div class="head"><h1>Archive</h1><p>Everything you’ve written. Bendix sees what you hand in and what you share with him.</p></div>
     <div class="seg folders">${T.map(([k, l, n]) => `<a href="#archive/${k}"${k === tab ? ' aria-current="true"' : ''}>${l} <small>${n}</small></a>`).join('')}</div>${body}`;
 }
 const empty = t => `<p class="mute empty">${esc(t)}</p>`;
 let sheet = null;   // {id, title, body, isNew}
 function viewSheet(D, id, title, from){   // from = the module it was opened in; back, save and delete return there
   const s = id && D.sheets.find(x => x.id === id), key = 'sheet-' + (s ? s.id : 'new:' + (title || '')), saved = ls.get(key, null);
-  sheet = Object.assign({key, id: s ? s.id : uuid(), isNew: !s, title: s ? s.title : title || '', body: s ? s.body : ''}, saved || {});
+  sheet = Object.assign({key, id: s ? s.id : uuid(), isNew: !s, title: s ? s.title : title || '', body: s ? s.body : '', shared: s ? s.shared !== false : shareDef()}, saved || {});
   sheet.back = from ? '#m/' + from.id : '#archive/sheets';
   return `<div class="narrow"><a class="back" href="${esc(sheet.back)}">‹ ${from ? weekName(from.week) : 'Sheets'}</a><div class="head"><h1>${s ? 'Your sheet' : 'New sheet'}</h1></div><div class="card">
     <label class="q"><span class="lbl">Title</span><input class="field" data-sheet="title" maxlength="200" value="${esc(sheet.title)}" placeholder="My player identity"></label>
     <label class="q"><span class="lbl">Text</span><textarea class="line tall" data-sheet="body" rows="14" maxlength="38000" placeholder="Write it in your own words.">${esc(sheet.body)}</textarea></label>
-    <button class="btn pri wide" data-sheet-save>Save sheet</button>${s ? '<button class="linkbtn danger" data-sheet-del>Delete this sheet</button>' : ''}</div></div>`;
+    ${U.shareRow(sheet.shared, 'sheet')}<button class="btn pri wide" data-sheet-save>Save sheet</button>${s ? '<button class="linkbtn danger" data-sheet-del>Delete this sheet</button>' : ''}</div></div>`;
 }
 function viewCommunity(){
   const C = S.settings.community || {}, inv = U.safeUrl(C.invite);
@@ -205,6 +216,7 @@ function route(){
     html = l ? viewLocked(D, m, l) : name && /\/sheet$/.test(h) ? viewSheet(D, s ? s.id : null, m.data.sheet, m) : viewModule(D, m); }
   else if(h === '#journal'){ tab = 'journal'; html = viewJournal(D); }
   else if((m = h.match(/^#entry\/([\w-]+)/)) && (m = D.entries.find(x => x.id === m[1]))){ tab = 'archive'; html = viewEntry(D, m); }
+  else if((m = h.match(/^#result\/([\w-]+)/)) && (m = D.entries.find(x => x.id === m[1]))){ tab = 'archive'; html = viewResult(D, m); }
   else if((m = h.match(/^#archive(?:\/(\w+))?/))){ tab = 'archive'; html = viewArchive(D, m[1] || 'journal'); }
   else if((m = h.match(/^#sheet\/new(?:\/(.*))?$/))){ tab = 'archive'; html = viewSheet(D, null, decodeURIComponent(m[1] || '')); }
   else if((m = h.match(/^#sheet\/([\w-]+)/)) && D.sheets.some(x => x.id === m[1])){ tab = 'archive'; html = viewSheet(D, m[1]); }
@@ -219,16 +231,19 @@ addEventListener('hashchange', e => { route(); scrollTo(0, 0);
 /* ---------- events ---------- */
 document.addEventListener('input', e => {
   const t = e.target;
-  if(sheet && t.dataset.sheet){ sheet[t.dataset.sheet] = t.value; ls.set(sheet.key, {title: sheet.title, body: sheet.body}); return; }
+  if(sheet && t.dataset.sheet){ sheet[t.dataset.sheet] = t.value; keepSheet(); return; }
   if(!form) return;
   if(t.id === 'j-date'){ form.date = t.value; keep(); }
   else if(t.dataset.in){ form.d[t.dataset.in] = t.value; refresh(); }
   else if(t.dataset.bal) setBal(t);
 });
+const keepSheet = () => ls.set(sheet.key, {title: sheet.title, body: sheet.body, shared: sheet.shared});
 function setBal(t){ const q = form.qs.find(x => x.id === t.dataset.bal); form.d[q.id] = Number(t.value); t.classList.remove('unset');
   document.querySelector(`[data-desc="${q.id}"]`).textContent = U.balText(q, form.d[q.id]); refresh(); }
 document.addEventListener('click', async e => {
   const t = e.target; let el;
+  if((el = t.closest('[data-share]')) && (form || sheet)){ const o = form || sheet; o.shared = !o.shared; form ? keep() : keepSheet();
+    el.outerHTML = U.shareRow(o.shared, el.dataset.what); document.querySelector('[data-share]').focus(); return; }
   if(form && t.dataset && t.dataset.bal && form.d[t.dataset.bal] == null){ setBal(t); return; }   // a tap on the dot in the middle counts too
   if(form && (el = t.closest('[data-q]'))){
     const q = form.qs.find(x => x.id === el.dataset.q), before = U.shown(form).map(x => x.id).join();
@@ -249,7 +264,7 @@ document.addEventListener('click', async e => {
   if(sheet && (el = t.closest('[data-sheet-save]'))){
     if(!sheet.title.trim()){ toast('Give your sheet a title.'); return; }
     el.disabled = true; const s = sheet;
-    try{ const ok = await send('sheet:' + s.id, 'cohort_sheet_save', {p_id: s.id, p_title: s.title.trim(), p_body: s.body}); ls.del(s.key); location.hash = s.back; toast(ok ? 'Sheet saved.' : kept); }
+    try{ const ok = await send('sheet:' + s.id, 'cohort_sheet_save', {p_id: s.id, p_title: s.title.trim(), p_body: s.body, p_shared: s.shared}); if(s.isNew) ls.set('share', s.shared); ls.del(s.key); location.hash = s.back; toast(ok ? 'Sheet saved.' : kept); }
     catch(err){ el.disabled = false; toast('Couldn’t save: ' + err.message); } return; }
   if(sheet && (el = t.closest('[data-sheet-del]'))){
     if(!el.dataset.sure){ el.dataset.sure = 1; el.textContent = 'Tap again to delete it for good'; return; }

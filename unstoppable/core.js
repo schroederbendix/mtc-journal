@@ -78,6 +78,12 @@ const valueText = (q, v) => {
   if((q.type === 'scale' || q.type === 'average') && typeof v === 'number') return v + '/10';
   return String(v == null ? '' : v);
 };
+// the day's score, who you were, best trait and the one to work on
+function dayOf(A, J){
+  const sq = (J.questions || []).find(q => q.type === 'average' && q.hide), a = sq && (A || []).find(x => x.id === sq.id); if(!a || typeof a.v !== 'number') return null;
+  const T = sq.of.map(id => ({name: (J.questions.find(q => q.id === id) || {}).short || id, v: ((A.find(x => x.id === id)) || {}).v})).filter(x => typeof x.v === 'number'), vs = T.map(x => x.v), hi = Math.max(...vs), lo = Math.min(...vs);
+  return {score: a.v, type: (J.types || []).find(t => a.v >= t.min) || {name: '', text: ''}, traits: T, best: hi > lo ? T.filter(x => x.v === hi).map(x => x.name) : [], next: hi > lo ? T.filter(x => x.v === lo).map(x => x.name) : []};
+}
 const answersList = (A, qs, skip) => `<dl>${(A || []).filter(a => a !== skip && !blank(a.v)).map(a =>
   `<dt>${esc(a.q)}</dt><dd>${esc(valueText((qs || []).find(q => q.id === a.id) || {}, a.v))}</dd>`).join('')}</dl>`;
 
@@ -133,12 +139,13 @@ function chart(list, q, n){
 }
 const charts = (entries, J) => { const c = (J.headline || []).map(h => (J.questions || []).find(q => q.id === h)).filter(Boolean).map(q => chart(entries, q)).join(''); return c ? `<div class="charts">${c}</div>` : ''; };
 // one journal entry, one handed-in assignment, one sheet (same look for player and coach)
-function entryCard(e, J, foot){
-  const A = e.answers || [], qs = J.questions || [], type = A.find(a => a.id === 'type'), top = (J.headline || []).map(h => A.find(a => a.id === h)).find(Boolean), tq = top && qs.find(q => q.id === top.id);
-  return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b>${type ? ` <span class="tag">${esc(type.v)}</span>` : ''}</span>
+function entryCard(e, J, foot, o){
+  const A = e.answers || [], qs = J.questions || [], day = dayOf(A, J), val = id => (A.find(a => a.id === id) || {}).v, type = A.find(a => a.id === 'type'), top = (J.headline || []).map(h => A.find(a => a.id === h)).find(Boolean), tq = top && qs.find(q => q.id === top.id);
+  return `<article class="entry"><div class="h"><span><b>${esc(fmt(e.date))}</b>${type ? ` <span class="tag">${esc(type.v)}</span>` : ''}${e.shared === false ? ' <span class="tag priv">Private</span>' : ''}</span>
     ${top && typeof top.v === 'number' ? `<span class="score"><small class="lbl">${esc(tq ? tq.short || tq.label : top.q)}</small> ${top.v}<small>/10</small></span>` : ''}</div>
+    ${day && day.type.name ? `<p class="small">${o && o.coach ? 'Was' : 'You were'} <b>${esc(day.type.name)}</b></p>` : ''}${val('opponent') ? `<p class="mute small">vs. ${esc(val('opponent'))}${val('result') ? ', ' + esc(val('result')) : ''}</p>` : ''}
     ${e.pending ? '<p class="pending">Not sent yet. It goes out by itself when the connection works.</p>' : ''}
-    <details><summary>All answers</summary>${answersList(A.filter(a => a !== type), qs)}</details>${foot || ''}</article>`;
+    <details><summary>All answers</summary>${answersList(A.filter(a => a !== type && !(day && a === top)), qs)}</details>${foot || ''}</article>`;
 }
 function workCard(w, foot){
   return `<article class="entry"><div class="h"><span><b>${esc(w.title)}</b> <span class="tag">${weekName(w.week)}</span></span></div>
@@ -146,6 +153,8 @@ function workCard(w, foot){
     ${w.pending ? '<p class="pending">Not sent yet. It goes out by itself when the connection works.</p>' : ''}
     <details><summary>Answers</summary>${answersList(w.answers, w.questions)}</details>${foot || ''}</article>`;
 }
-return {esc, today, parse, addDays, daysBetween, fmt, fmtLong, fmtTs, uuid, plural, store, toast, rpc, safeUrl, ytId, rich, visible, shown, avgOf, missing, collect,
+// "Bendix can see this": above Save on journal entries and sheets
+const shareRow = (on, what) => `<button type="button" class="share" role="switch" aria-checked="${!!on}" data-share data-what="${esc(what)}"><span><b>Bendix can see this</b><small>${on ? 'Turn it off to keep it to yourself.' : what === 'sheet' ? 'Off. He only sees that you have a private sheet.' : 'Off. He only sees the date, not what you wrote.'}</small></span><i></i></button>`;
+return {dayOf, shareRow, esc, today, parse, addDays, daysBetween, fmt, fmtLong, fmtTs, uuid, plural, store, toast, rpc, safeUrl, ytId, rich, visible, shown, avgOf, missing, collect,
   scaleText, balText, answersList, inputFor, hasVideo, watchBtn, moduleView, weekName, charts, entryCard, workCard};
 })();
