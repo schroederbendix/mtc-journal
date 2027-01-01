@@ -54,7 +54,7 @@ function toQ(r){
 }
 const FIELDS = ['summary', 'video', 'lesson', 'task', 'sheet'];
 function openB(m){
-  const d = m.data || {}, fresh = {id: m.id, week: m.week, title: m.title || '', visible: !!m.visible, base: m.updated_at || null, rows: (d.questions || []).map(toRow), res: (d.resources || []).map(r => ({title: r.title || '', url: r.url || ''}))};
+  const d = m.data || {}, fresh = {id: m.id, week: m.week, title: m.title || '', visible: !!m.visible, base: m.updated_at || null, rows: (d.questions || []).map(toRow), res: (d.resources || []).map(r => ({title: r.title || '', note: r.note || '', url: r.url || ''}))};
   FIELDS.forEach(k => fresh[k] = d[k] || '');
   const dr = ls.get('draft-' + m.id, null);
   // unsaved text from this device; if the module was changed elsewhere since, ask instead of overwriting
@@ -62,7 +62,7 @@ function openB(m){
   B.dirty = !!(dr && dr.base === fresh.base); B.old = dr && dr.base !== fresh.base ? dr : null; B.rev = 0; B.show = 'edit';
 }
 const toData = () => { const d = {}; FIELDS.forEach(k => { if(B[k].trim()) d[k] = B[k].trim(); });
-  d.questions = B.rows.filter(r => r.label.trim()).map(toQ).filter(q => q.type !== 'choice' || q.options.length > 1); d.resources = B.res.filter(r => U.safeUrl(r.url)).map(r => ({title: r.title.trim(), url: r.url.trim()})); return d; };
+  d.questions = B.rows.filter(r => r.label.trim()).map(toQ).filter(q => q.type !== 'choice' || q.options.length > 1); d.resources = B.res.filter(r => U.safeUrl(r.url)).map(r => ({title: r.title.trim(), note: (r.note || '').trim(), url: r.url.trim()})); return d; };
 const asModule = () => ({id: B.id, week: Number(B.week), title: B.title.trim(), visible: B.visible, data: toData()});
 const keepDraft = () => ls.set('draft-' + B.id, Object.assign({}, B, {old: null, dirty: true}));
 let timer = 0, saving = null;
@@ -71,7 +71,7 @@ function changed(){
   clearTimeout(timer); if(!B.visible) timer = setTimeout(save, 1500);   // hidden: saves by itself. Visible: only when Bendix taps the button
 }
 // what has to be fixed before players can see it
-const problem = b => b.rows.some(r => !r.label.trim()) ? 'One question has no text yet' : b.rows.some(r => r.kind === 'choice' && r.options.split('\n').filter(x => x.trim()).length < 2) ? 'A “Pick one” question needs two answers' : b.res.some(r => (r.url || r.title) && !U.safeUrl(r.url)) ? 'A resource link has to start with https://' : '';
+const problem = b => b.rows.some(r => !r.label.trim()) ? 'One question has no text yet' : b.rows.some(r => r.kind === 'choice' && r.options.split('\n').filter(x => x.trim()).length < 2) ? 'A “Pick one” question needs two answers' : b.res.some(r => (r.url || r.title || r.note) && !U.safeUrl(r.url)) ? 'An optional link has to start with https://' : '';
 async function save(){
   clearTimeout(timer);
   if(saving) await saving;
@@ -128,8 +128,8 @@ function viewBuilder(){
       <div class="card">${F('', 'Task on court', 'Also shows in their journal as this week’s task', area('task', 4, 'Say “this point only” before each point.'))}
         ${F('', 'Sheet', 'Optional: the notebook page they write this week. They can keep it in their archive.', inp('sheet', 'My thoughts under pressure'))}</div>
       <div class="card"><h2>Assignment</h2><p class="mute small">Every question has to be answered before they can hand it in.</p>${B.rows.map(rowHtml).join('')}<button class="btn sm" data-addq style="margin-top:16px">Add question</button></div>
-      <div class="card"><h2>Resources</h2><p class="mute small">Links to PDFs, articles or other videos.</p>${B.res.map((r, i) => `<div class="rowed"><div class="bhead"><b>Link ${i + 1}</b><button class="icon" data-rmres="${i}" aria-label="Delete link">✕</button></div>
-        <input class="field" data-r="title" data-i="${i}" value="${esc(r.title)}" placeholder="Name" aria-label="Name of link ${i + 1}"><input class="field" data-r="url" data-i="${i}" inputmode="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Address of link ${i + 1}"></div>`).join('')}<button class="btn sm" data-addres style="margin-top:16px">Add link</button></div>
+      <div class="card"><h2>Optional: go deeper</h2><p class="mute small">Videos, articles or books on this topic. Players see them at the end of the week, marked as optional.</p>${B.res.map((r, i) => `<div class="rowed"><div class="bhead"><b>Link ${i + 1}</b><button class="icon" data-rmres="${i}" aria-label="Delete link">✕</button></div>
+        <input class="field" data-r="title" data-i="${i}" value="${esc(r.title)}" placeholder="Name" aria-label="Name of link ${i + 1}"><input class="field" data-r="note" data-i="${i}" value="${esc(r.note || '')}" placeholder="Why it’s worth it (one sentence)" aria-label="Why link ${i + 1} is worth it"><input class="field" data-r="url" data-i="${i}" inputmode="url" value="${esc(r.url)}" placeholder="https://…" aria-label="Address of link ${i + 1}"></div>`).join('')}<button class="btn sm" data-addres style="margin-top:16px">Add link</button></div>
       <button class="linkbtn danger" data-del>Delete this module</button>
     </div><div class="preview"><p class="ph">This is what players see</p><div id="pv" inert></div></div></div>
     <div class="savebar"><span class="st" id="st" role="status"></span><span class="actions" style="margin:0;flex-wrap:nowrap"><button class="btn sm pri" data-save hidden>Save now</button><span id="vis">${sw(B)}</span></span></div>`;

@@ -111,8 +111,8 @@ function moduleView(m, o){
     ${d.lesson ? `<section class="card rich"><h2>Lesson</h2>${rich(d.lesson)}</section>` : ''}
     ${d.task ? `<section class="card rich"><h2>On court this week</h2>${rich(d.task)}</section>` : ''}
     ${d.sheet ? `<section class="card rich"><h2>Your sheet: ${esc(d.sheet)}</h2><p class="mute">Write it in your own notebook, or keep it here in your archive.</p>${o.sheetBtn || '<span class="btn sm">Write this sheet</span>'}</section>` : ''}
-    ${res.length ? `<section class="card"><h2>Resources</h2><ul class="res">${res.map(r => `<li><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.title || r.url)}</a></li>`).join('')}</ul></section>` : ''}
-    ${(d.questions || []).length ? `<section class="card" id="assignment"><h2>Assignment</h2>${o.form}</section>` : o.noQ || ''}`;
+    ${(d.questions || []).length ? `<section class="card" id="assignment"><h2>Assignment</h2>${o.form}</section>` : o.noQ || ''}
+    ${res.length ? `<section class="card optional"><h2>Go deeper <span class="tag">Optional</span></h2><p class="mute">Not part of your week. Only if you want more on this topic.</p><ul class="res">${res.map(r => `<li><a href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.title || r.url)}${r.note ? `<span class="note">${esc(r.note)}</span>` : ''}</a></li>`).join('')}</ul></section>` : ''}`;
 }
 const weekName = w => Number(w) === 0 ? 'Before we start' : 'Week ' + w;
 
